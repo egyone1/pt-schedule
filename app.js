@@ -1,5 +1,5 @@
-import { createStore } from "./store.js?v=34";
-import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=34";
+import { createStore } from "./store.js?v=35";
+import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=35";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -889,14 +889,14 @@ function renderStats() {
       <div class="card kpi bad"><div class="k">${state.source === "sheet" ? "كنسل (أحمر في الجدول)" : "محضرش (كنسل)"}</div><div class="v">${fmtN(A.noShow)}</div><div class="s">${fmtP(A.rate)} من الحالات</div></div>
       <div class="card kpi"><div class="k">العلاجات</div><div class="v">${fmtN(A.treatTotal)}</div><div class="s">${A.treatTypes} نوع · أكتر واحد ${esc(A.topTreat)}</div></div>
       <div class="card kpi purple"><div class="k">جلسات بنفسجي (في الجدول)</div><div class="v">${fmtN(A.purple)}</div><div class="s">${fmtP(A.purple / Math.max(1, A.sessions))} من الجلسات</div></div>
-      <div class="card kpi yellow"><div class="k">Inpatient (أصفر) جوه Outpatient</div><div class="v">${fmtN(A.yellowOut)}</div><div class="s">جلسات مرضى Inpatient مع دكاترة Outpatient · الأصفر كله ${fmtN(A.yellow)}</div></div>
+      <div class="card kpi yellow"><div class="k">Inpatient (أصفر + أزرق) جوه Outpatient</div><div class="v">${fmtN(A.yellowOut)}</div><div class="s">جلسات مرضى Inpatient مع دكاترة Outpatient · الأصفر كله ${fmtN(A.yellow)}</div></div>
       <div class="card kpi"><div class="k">الدكاترة</div><div class="v">${A.doctors}</div><div class="s">${fmtN(valOf(A) / Math.max(1, A.doctors))} ${M.one} للدكتور</div></div>
     </div>
 
     <section class="card block">
       <h3>الأقسام</h3><p class="hint">دوس على قسم عشان تشوف دكاترته وعلاجاته بس.</p>
       <div class="table-wrap"><table class="stats rep">
-        <thead><tr><th class="nm">القسم</th><th>الدكاترة</th><th>الجلسات</th><th>الحالات</th><th>محضرش</th><th>نسبة الكنسل</th><th>بنفسجي</th><th>أصفر (Inpatient)</th><th>العلاجات</th><th>أنواع العلاج</th><th>أكتر علاج</th><th>${M.many} / يوم</th></tr></thead>
+        <thead><tr><th class="nm">القسم</th><th>الدكاترة</th><th>الجلسات</th><th>الحالات</th><th>محضرش</th><th>نسبة الكنسل</th><th>بنفسجي</th><th>Inpatient (أصفر + أزرق)</th><th>العلاجات</th><th>أنواع العلاج</th><th>أكتر علاج</th><th>${M.many} / يوم</th></tr></thead>
         <tbody>${deptTable.map(({ k, label, a, isSub }) => `<tr class="click ${isSub ? "subrow" : ""} ${state.rep.dept === k ? "picked" : ""}" data-pick-dept="${esc(k)}">
           <td class="nm">${isSub ? `<span class="subtag">${esc(label)}</span>` : deptCell(k)}</td><td>${a.doctors}</td><td><b>${fmtN(a.sessions)}</b></td><td>${fmtN(a.cases)}</td><td class="ns">${fmtN(a.noShow)}</td>
           <td>${fmtP(a.rate)}</td><td>${fmtN(a.purple)}</td><td>${fmtN(a.yellow)}</td><td>${fmtN(a.treatTotal)}</td><td>${a.treatTypes}</td><td>${esc(a.topTreat)}</td><td>${fmtN(a.perDay)}</td></tr>`).join("")}</tbody>

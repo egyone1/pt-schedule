@@ -24,7 +24,7 @@ TREATMENTS = {
 OWN_SESSION = {"EX", "Balance", "PB", "WB", "Gait"}      # each one is a session by itself
 
 RED = {"FFFF0000", "FFC00000"}                          # cancelled in the booking sheet
-YELLOW = {"FFFFFF00"}                                   # inpatient in the booking sheet
+YELLOW = {"FFFFFF00", "FF00B0F0"}                       # inpatient: yellow, and the light blue used for tilt (Dec 2026)
 PURPLE = {"FF7030A0"}                                   # purple in the booking sheet (counted apart, Dec 2026)
 
 _TWICE = re.compile(r"[*x×]\s*2|2\s*[*x×]|^\s*2\s*[a-z]|[a-z]\s*2\s*$")
