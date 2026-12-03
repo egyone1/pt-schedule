@@ -97,6 +97,8 @@ def summarize(day):
                 "sessions": sum(s.get("units", 1) for s in ss if s.get("sheet") != "red"),
                 "cases": sum(1 for s in ss if s.get("sheet") != "red"),
                 "cancelled": sum(1 for s in ss if s.get("sheet") == "red"),
+                "purple": sum(s.get("units", 1) for s in ss if s.get("sheet") == "purple"),   # sessions in purple cells
+                "yellow": sum(s.get("units", 1) for s in ss if s.get("sheet") == "yellow"),   # inpatient patients
                 "treat": treat_totals(s for s in ss if s.get("sheet") != "red"),
             },
         }

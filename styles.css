@@ -365,3 +365,6 @@ table.rep tr.subrow td.nm { padding-inline-start: 34px; }
 
 .sess .x2.one.ux { opacity: .75; font-size: 12px; }
 .sess .x2.one.ux:hover { opacity: 1; }
+
+.card.kpi.purple { border-top: 4px solid #7030a0; }
+.card.kpi.yellow { border-top: 4px solid #e0b400; }

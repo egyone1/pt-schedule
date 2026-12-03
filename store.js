@@ -1,5 +1,5 @@
 // Data layer: Firebase (live) or localStorage (demo, when config.js has no apiKey).
-import { firebaseConfig } from "./config.js?v=33";
+import { firebaseConfig } from "./config.js?v=34";
 
 // Treatment codes the secretaries write in a booking ("mt+es+us", "mt*2", "hot mgt") -> one name each.
 // Keep in step with importer/codes.py (same list, same rules).
@@ -49,6 +49,8 @@ export function summarize(day) {
         sessions: sheetCame.reduce((a, s) => a + (s.units || 1), 0),
         cases: sheetCame.length,
         cancelled: ss.filter(s => s.sheet === "red").length,
+        purple: ss.filter(s => s.sheet === "purple").reduce((a, s) => a + (s.units || 1), 0),   // purple cells
+        yellow: ss.filter(s => s.sheet === "yellow").reduce((a, s) => a + (s.units || 1), 0),   // inpatient patients
         treat: addTreat({}, sheetCame),
       },
     };

@@ -25,6 +25,7 @@ OWN_SESSION = {"EX", "Balance", "PB", "WB", "Gait"}      # each one is a session
 
 RED = {"FFFF0000", "FFC00000"}                          # cancelled in the booking sheet
 YELLOW = {"FFFFFF00"}                                   # inpatient in the booking sheet
+PURPLE = {"FF7030A0"}                                   # purple in the booking sheet (counted apart, Dec 2026)
 
 _TWICE = re.compile(r"[*x×]\s*2|2\s*[*x×]|^\s*2\s*[a-z]|[a-z]\s*2\s*$")
 
@@ -162,12 +163,12 @@ def units_of(details, minutes=None):
 
 
 def sheet_mark(cell):
-    """'red' (cancelled), 'yellow' (inpatient) or '' from the cell's fill."""
+    """'red' (cancelled), 'yellow' (inpatient), 'purple' or '' from the cell's fill."""
     f = cell.fill
     if not f or f.fill_type != "solid" or f.fgColor.type != "rgb" or not isinstance(f.fgColor.rgb, str):
         return ""
     rgb = f.fgColor.rgb.upper()
-    return "red" if rgb in RED else "yellow" if rgb in YELLOW else ""
+    return "red" if rgb in RED else "yellow" if rgb in YELLOW else "purple" if rgb in PURPLE else ""
 
 
 if __name__ == "__main__":
