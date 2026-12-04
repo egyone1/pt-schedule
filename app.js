@@ -1,5 +1,5 @@
-import { createStore } from "./store.js?v=35";
-import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=35";
+import { createStore } from "./store.js?v=36";
+import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=36";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -61,6 +61,10 @@ function setView(v) {
 function render() {
   if (state.view === "today") renderToday();
   else if (state.view === "stats") renderStats();
+  else if (state.view === "patients") renderPatients();
+  else if (state.view === "renewals") renderRenewals();
+  else if (state.view === "export") renderExport();
+  else if (state.view === "manage") renderManage();
   else renderAnalysis();
 }
 
@@ -228,8 +232,8 @@ function counts(doc) {
 }
 // a session over 1h15 that still counts as one: probably a big session -> "review"
 const needsReview = s => (s.minutes || 0) > 75 && (s.units || 1) < 2 && !s.unitsManual;
-function sessHTML(doc, s, top, height, ctl = state.admin) {
-  const style = top == null ? "" : `style="top:${top}px;height:${height}px"`;
+function sessHTML(doc, s, top, height, ctl = state.admin, lane = null) {
+  const style = top == null ? "" : `style="top:${top}px;height:${height}px${lane && lane.lns > 1 ? `;--ln:${lane.ln};--lns:${lane.lns}` : ""}"`;
   const locked = canEdit(doc) ? "" : " locked";
   const u = s.units || 1, review = needsReview(s);
   // the doctor (own page, before Submit) or the admin can change the count - always through a confirmation
@@ -238,7 +242,7 @@ function sessHTML(doc, s, top, height, ctl = state.admin) {
   const tip = (review ? "الجلسة أطول من ساعة وربع ومتحسبة جلسة واحدة — راجعها" : `الخانة دي بتتحسب ${u} ${u > 1 ? "جلسات" : "جلسة"}`)
     + (s.unitsManual ? ` · اتعدّلت يدوي${s.unitsBy ? " (" + (s.unitsBy === "admin" ? "الأدمن" : "الدكتور") + ")" : ""}` : "");
   const two = label ? `<span class="x2 ${review ? "rev" : ""} ${u === 1 && !review ? "one" : ""} ${can ? "ux" : ""}" ${can ? `role="button" data-ux-key="${esc(doc.key)}" data-ux-id="${esc(s.id)}"` : ""} title="${tip}${can ? " · دوس للتغيير" : ""}">${label}</span>` : "";
-  return `<button class="sess s${s.status || 0}${locked}" data-key="${esc(doc.key)}" data-id="${esc(s.id)}" ${style}
+  return `<button class="sess s${s.status || 0}${locked}${lane && lane.lns > 1 ? " lane" : ""}" data-key="${esc(doc.key)}" data-id="${esc(s.id)}" ${style}
     title="${esc(s.patient)} — ${esc(s.details)}">
     <span class="mark" aria-hidden="true"></span>${two}<span class="p">${esc(s.patient)}</span>
     <span class="t">${fmtTime(toMin(s.start))} – ${fmtTime(toMin(s.end))}</span>
@@ -381,6 +385,21 @@ function renderToday() {
   el.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => editAgain(b.dataset.edit));
 }
 
+// sessions that overlap in one column (a group cell split into its patients, Aqua) -> lane number + lanes count
+function lanesOf(ss) {
+  const out = new Map();
+  let cluster = [], end = -1, ends = [];
+  const flush = () => { for (const s of cluster) out.get(s).lns = ends.length; cluster = []; ends = []; end = -1; };
+  for (const s of [...ss].sort((a, b) => toMin(a.start) - toMin(b.start))) {
+    const a = toMin(s.start), b = toMin(s.end);
+    if (cluster.length && a >= end) flush();
+    let i = ends.findIndex(e => e <= a);
+    if (i < 0) { i = ends.length; ends.push(b); } else ends[i] = b;
+    out.set(s, { ln: i, lns: 1 }); cluster.push(s); end = Math.max(end, b);
+  }
+  if (cluster.length) flush();
+  return out;
+}
 function gridHTML(docs) {
   if (!docs.length) return `<div class="empty"><h2>مفيش دكاترة في القسم ده</h2></div>`;
   const all = docs.flatMap(d => d.sessions);
@@ -390,8 +409,8 @@ function gridHTML(docs) {
   const row = ROW(), h = (end - start) / 15 * row;
   const hours = []; for (let m = start; m < end; m += 60) hours.push(m);
   const cols = docs.map(d => {
-    const c = counts(d);
-    return `<div class="col" data-col="${esc(d.key)}">
+    const c = counts(d), ln = lanesOf(d.sessions), wide = Math.max(1, ...[...ln.values()].map(x => x.lns));
+    return `<div class="col ${wide > 1 ? "wide" : ""}" data-col="${esc(d.key)}">
       <div class="col-head ${d.submitted ? "done" : ""} ${deptColor(deptOf(d)) ? "dc" : ""}" ${dcStyle(deptOf(d))}>
         <div class="nm" title="${esc(d.name)}">${esc(d.name)}</div>
         ${state.admin ? deptSelect(d) : `<div class="sec">${esc(deptOf(d))}${isOutDept(deptOf(d)) && subOf(d) ? " · " + esc(subOf(d)) : ""} ${d.submitted ? '<span class="badge">· Submit ✓</span>' : ""}</div>`}
@@ -399,7 +418,7 @@ function gridHTML(docs) {
         ${changedNote(d)}
       </div>
       <div class="slots slot-bg" style="height:${h}px">
-        ${d.sessions.map(s => sessHTML(d, s, (toMin(s.start) - start) / 15 * row + 1, s.minutes / 15 * row - 3)).join("")}
+        ${d.sessions.map(s => sessHTML(d, s, (toMin(s.start) - start) / 15 * row + 1, s.minutes / 15 * row - 3, state.admin, ln.get(s))).join("")}
       </div>
       <div class="col-foot">${submitBtn(d)}</div>
     </div>`;
@@ -537,14 +556,10 @@ function adminDayBar() {
     ${state.day ? (st === "open"
       ? `<button class="ghost" id="closeDay">اقفل اليوم واحفظ الأرقام</button>`
       : `<button class="ghost" id="reopenDay">افتح اليوم تاني للدكاترة</button>`) : ""}
-    <button class="ghost" id="deptsBtn">🎨 الأقسام</button>
-    <button class="ghost" id="srcBtn">🔗 لينك الشيت</button>
-    <button class="ghost" id="showAllBtn" title="لما يتقفل: كل دكتور يختار اسمه ويشوف جدوله بس">${state.settings.showAll !== false ? "👁 الجدول كله باين للكل" : "🙈 كل دكتور بيشوف جدوله بس"}</button>
     ${state.day ? `<button class="ghost" id="reviewBtn" title="خانات الكلام فيها مش مفهوم، جلسات طويلة، وتعديلات يدوية">📝 للمراجعة (${reviewItems().length})</button>` : ""}
     <button class="ghost" id="refreshBtn" title="يقرا الشيت تاني لليوم اللي تختاره (خلال 5–10 دقايق)">🔄 حدّث من الشيت</button>
-    <button class="ghost" id="acctBtn">👥 حسابات الأقسام</button>
     ${refreshStatus()}
-    <button class="ghost" id="noticesBtn">📢 الإعلانات${(state.settings.notices || []).length ? ` (${state.settings.notices.length})` : ""}</button>
+    <button class="ghost" id="manageBtn" title="الأقسام، الحسابات، الإعلانات، لينك الشيت، عرض الجدول">⚙ الإدارة</button>
     ${state.store.demo ? `<button class="ghost" id="resetDemo">رجّع التجربة من الأول</button>` : ""}
   </div>`;
 }
@@ -560,15 +575,7 @@ function bindAdminBar() {
     await state.store.setStatus(state.day.date, "open"); toast("اليوم اتفتح تاني");
   });
   $("#resetDemo")?.addEventListener("click", () => state.store.resetDemo());
-  $("#deptsBtn")?.addEventListener("click", manageDepts);
-  $("#srcBtn")?.addEventListener("click", editSource);
-  $("#showAllBtn")?.addEventListener("click", async () => {
-    const on = state.settings.showAll === false;          // toggle
-    await saveSettings({ showAll: on });
-    toast(on ? "الجدول كله بقى باين للكل" : "كل دكتور هيختار اسمه ويشوف جدوله بس");
-  });
-  $("#noticesBtn")?.addEventListener("click", manageNotices);
-  $("#acctBtn")?.addEventListener("click", manageAccounts);
+  $("#manageBtn")?.addEventListener("click", () => setView("manage"));
   $("#refreshBtn")?.addEventListener("click", askRefresh);
   $("#reviewBtn")?.addEventListener("click", showReview);
   if (!state.unsubRefresh) {
@@ -578,7 +585,7 @@ function bindAdminBar() {
       if (JSON.stringify(was) === JSON.stringify(r)) return;
       state.refresh = r;
       if (was && was.doneAt !== r.doneAt && r.doneAt) toast("التحديث من الشيت خلص ✓");
-      setTimeout(() => { if (state.view === "today" && state.admin) renderToday(); }, 0);   // not inside this render
+      setTimeout(() => { if ((state.view === "today" || state.view === "manage") && state.admin) render(); }, 0);   // not inside this render
     });
   }
 }
@@ -1124,6 +1131,366 @@ function renderAnalysis() {
     options: { ...base, indexAxis: "y", scales: { x: { grid: { color: grid }, ticks: { precision: 0 } }, y: { grid: { display: false } } } } }));
 }
 
+/* ---------------- PATIENTS REGISTER (admin only · Outpatient · counted from 1 Dec 2026) ---------------- */
+// Every Outpatient booking from REG_FROM is a visit. A patient is their phone number (kept apart from the public
+// days by the importer); a booking without a phone joins the patient who has the same name with a phone, else
+// it is the name alone. Every visit that took place counts 1 (red in the sheet or marked ✗ = didn't count).
+// The admin can rename, add the phone / diagnosis, add sessions done before the site, merge two records,
+// leave a visit out, and tick a renewal done. Visit 12, 24, 36... = the approval is used up -> Renewals.
+const REG_FROM = "2026-12-01";
+const RENEW_EVERY = 12;
+const ADMIN_VIEWS = ["patients", "renewals", "export", "manage"];
+const reg = { loaded: false, loading: false, days: [], phones: {}, patients: {}, q: "", sort: "last", rFilter: "todo", rFrom: "", unsub: null, data: null };
+
+const arNorm = s => String(s || "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/ـ/g, "");
+const nameKey = n => idName(arNorm(n)).replace(/\d+/g, " ").replace(/\s+/g, " ").trim();
+const regFrom = () => state.store.demo ? "2026-10-01" : REG_FROM;
+const visitStatus = s => s.sheet === "red" ? "cancel" : s.status === 2 ? "noshow" : s.status === 1 ? "came" : "booked";
+const STATUS_AR = { came: "حضر", noshow: "محضرش", cancel: "كنسل (أحمر)", booked: "لسه" };
+
+async function loadReg(force) {
+  if (reg.loading || (reg.loaded && !force)) return;
+  reg.loading = true;
+  if (!reg.unsub) reg.unsub = state.store.onPatients(p => { reg.patients = p; reg.data = null; if (ADMIN_VIEWS.includes(state.view)) render(); });
+  try {
+    const r = await state.store.loadRegister(regFrom());
+    reg.days = r.days; reg.phones = r.phones; reg.loaded = true; reg.data = null; reg.at = new Date();
+  } catch (e) { console.error(e); toast("محصلش تحميل سجل الحالات — جرّب تاني"); }
+  reg.loading = false;
+  render();
+}
+
+function buildReg() {
+  if (reg.data) return reg.data;
+  const P = reg.patients || {};
+  const alias = {};                                   // a phone the admin wrote on a record -> that record
+  for (const [pid, p] of Object.entries(P)) if (p.phone && pid !== "p" + p.phone) alias["p" + p.phone] = pid;
+  const resolve = pid => { for (let i = 0; i < 10; i++) { const nx = alias[pid] && alias[pid] !== pid ? alias[pid] : P[pid]?.merge; if (!nx || nx === pid) break; pid = nx; } return pid; };
+  const raw = [];
+  for (const day of reg.days) {
+    const ph = reg.phones[day.date] || {};
+    for (const d of Object.values(day.doctors || {})) {
+      if (!isOutDept(deptOf(d))) continue;
+      for (const s of d.sessions || []) {
+        const nk = nameKey(s.patient), phone = ph[s.id] || "";
+        if (!nk && !phone) continue;
+        raw.push({ date: day.date, start: s.start, doctor: d.name, sub: subOf(d), s, phone, nk, vk: day.date + "_" + s.id });
+      }
+    }
+  }
+  raw.sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start) || a.vk.localeCompare(b.vk));
+  const phonesOf = {};
+  for (const v of raw) if (v.phone) (phonesOf[v.nk] ||= new Set()).add(v.phone);
+  const pats = {};
+  for (const v of raw) {
+    const one = phonesOf[v.nk]?.size === 1 ? [...phonesOf[v.nk]][0] : "";
+    const pid = resolve(v.phone ? "p" + v.phone : one ? "p" + one : "n_" + v.nk);
+    const p = pats[pid] ||= { pid, names: {}, phone: "", visits: [] };
+    p.names[v.s.patient] = (p.names[v.s.patient] || 0) + 1;
+    if (v.phone && !p.phone) p.phone = v.phone;
+    p.visits.push(v);
+  }
+  for (const [pid, x] of Object.entries(P)) if (!x.merge && !pats[pid] && (x.name || x.diagnosis)) pats[pid] = { pid, names: {}, phone: "", visits: [] };
+  const list = Object.values(pats).map(p => {
+    const e = P[p.pid] || {};
+    const before = +e.before || 0, skip = e.skip || {};
+    let n = before;
+    for (const v of p.visits) {
+      v.status = visitStatus(v.s);
+      v.skipped = !!skip[v.vk];
+      v.counted = !v.skipped && v.status !== "cancel" && v.status !== "noshow";
+      v.n = v.counted ? ++n : null;
+      v.pid = p.pid;
+    }
+    const name = e.name || Object.entries(p.names).sort((a, b) => b[1] - a[1])[0]?.[0] || p.pid.replace(/^[pn]_?/, "");
+    const last = p.visits[p.visits.length - 1];
+    return Object.assign(p, { name: String(name).replace(/\s+/g, " ").trim(), phone: e.phone || p.phone, diagnosis: e.diagnosis || "", note: e.note || "",
+      before, total: n, renewed: e.renewed || {}, last, first: p.visits[0], merged: Object.keys(P).filter(k => P[k].merge === p.pid) });
+  });
+  const byPid = Object.fromEntries(list.map(p => [p.pid, p]));
+  const visits = list.flatMap(p => p.visits);
+  reg.data = { list, byPid, visits };
+  return reg.data;
+}
+
+const regLoading = el => {
+  el.innerHTML = `<div class="empty"><div class="big">⏳</div><h2>بيحمّل سجل الحالات…</h2><p>كل أيام Outpatient من ${arDate(regFrom(), { day: "numeric", month: "long", year: "numeric" })}.</p></div>`;
+  loadReg();
+};
+const regBar = extra => `<div class="card filters reg-bar">
+  <div class="filter-row">${extra}
+    <span class="reg-meta">Outpatient بس · العدّ من ${arDate(regFrom(), { day: "numeric", month: "long" })} · كل زيارة حضرها = جلسة
+      ${reg.at ? ` · اتحمّل ${reg.at.toLocaleTimeString("ar-EG-u-nu-latn", { hour: "numeric", minute: "2-digit" })}` : ""}</span>
+    <button class="ghost" id="regReload">🔄 حمّل من جديد</button></div></div>`;
+const bindRegBar = el => { el.querySelector("#regReload")?.addEventListener("click", () => loadReg(true)); };
+const nextRenew = n => (Math.floor(n / RENEW_EVERY) + 1) * RENEW_EVERY;
+const isRenewN = n => n && n % RENEW_EVERY === 0;
+
+function renderPatients() {
+  const el = $("#view-patients");
+  if (!state.admin) return adminOnly(el);
+  if (!reg.loaded) return regLoading(el);
+  const { list } = buildReg();
+  const q = arNorm(reg.q.trim().toLowerCase());
+  let rows = list.filter(p => !q || arNorm(p.name.toLowerCase()).includes(q) || (p.phone || "").includes(q) || arNorm(p.diagnosis.toLowerCase()).includes(q));
+  const sorts = { last: (a, b) => (b.last?.date || "").localeCompare(a.last?.date || "") || b.total - a.total,
+    most: (a, b) => b.total - a.total, name: (a, b) => a.name.localeCompare(b.name, "ar"), renew: (a, b) => (nextRenew(a.total) - a.total) - (nextRenew(b.total) - b.total) };
+  rows.sort(sorts[reg.sort] || sorts.last);
+  const shown = rows.slice(0, 400);
+  const noPhone = list.filter(p => !p.phone).length;
+  el.innerHTML = `
+    ${regBar(`<input id="regQ" class="search" placeholder="🔎 دوّر بالاسم أو التليفون أو التشخيص" value="${esc(reg.q)}">
+      <label class="field">ترتيب:<select id="regSort">
+        ${[["last", "آخر زيارة"], ["most", "أكتر جلسات"], ["renew", "الأقرب للتجديد"], ["name", "الاسم"]].map(([k, l]) => `<option value="${k}" ${reg.sort === k ? "selected" : ""}>${l}</option>`).join("")}
+      </select></label>`)}
+    <div class="kpis reg-kpis">
+      <div class="card kpi"><div class="k">الحالات</div><div class="v">${fmtN(list.length)}</div><div class="s">${fmtN(noPhone)} من غير تليفون (متعرّفين بالاسم)</div></div>
+      <div class="card kpi"><div class="k">الجلسات المتحسوبة</div><div class="v">${fmtN(list.reduce((a, p) => a + p.total - p.before, 0))}</div><div class="s">من ${fmtN(buildReg().visits.length)} حجز</div></div>
+      <div class="card kpi"><div class="k">محتاجين تجديد</div><div class="v">${fmtN(regRenewals().filter(r => !r.done).length)}</div><div class="s">وصلوا ${RENEW_EVERY} / ${RENEW_EVERY * 2} / ${RENEW_EVERY * 3}… ولسه متعلّمش إنهم اتجددوا</div></div>
+    </div>
+    <div class="card table-card"><table class="tbl reg-tbl">
+      <thead><tr><th class="nm">المريض</th><th>التليفون</th><th>التشخيص</th><th>رقم الجلسة</th><th>التجديد الجاي</th><th>آخر زيارة</th><th>الدكتور</th><th></th></tr></thead>
+      <tbody>${shown.map(p => `<tr data-pid="${esc(p.pid)}">
+        <td class="nm"><b>${esc(p.name)}</b>${p.merged.length ? ` <small class="subtag">مدموج ${p.merged.length + 1}</small>` : ""}</td>
+        <td dir="ltr">${esc(p.phone) || '<span class="muted">—</span>'}</td>
+        <td>${esc(p.diagnosis) || '<span class="muted">—</span>'}</td>
+        <td><b>${p.total}</b>${p.before ? ` <small class="muted">(${p.before} قبل)</small>` : ""}</td>
+        <td>${isRenewN(p.total) && !p.renewed[p.total] ? `<span class="pill warn">جلسة ${p.total} — محتاج تجديد</span>` : `بعد ${nextRenew(p.total) - p.total}`}</td>
+        <td>${p.last ? shortDate(p.last.date) : "—"}</td><td>${esc(p.last?.doctor || "")}</td>
+        <td><button class="ghost sm" data-open="${esc(p.pid)}">تفاصيل / تعديل</button></td></tr>`).join("")}</tbody></table>
+      ${rows.length > shown.length ? `<p class="muted" style="padding:8px 12px">باين أول ${shown.length} من ${rows.length} — دوّر عشان تلاقي الباقي.</p>` : ""}
+      ${!rows.length ? `<div class="empty"><h2>${list.length ? "مفيش حالة بالبحث ده" : "لسه مفيش حالات"}</h2></div>` : ""}</div>`;
+  bindRegBar(el);
+  const qi = el.querySelector("#regQ");
+  qi.oninput = () => { reg.q = qi.value; clearTimeout(reg.qt); reg.qt = setTimeout(() => { renderPatients(); const n = $("#regQ"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); };
+  el.querySelector("#regSort").onchange = e => { reg.sort = e.target.value; renderPatients(); };
+  el.querySelectorAll("[data-open]").forEach(b => b.onclick = () => editPatient(b.dataset.open));
+}
+
+async function editPatient(pid) {
+  const { byPid, list } = buildReg();
+  const p = byPid[pid];
+  if (!p) return;
+  const e = reg.patients[pid] || {};
+  const vrows = p.visits.map(v => `<tr class="${v.counted ? "" : "off"}">
+      <td>${shortDate(v.date)}</td><td dir="ltr">${fmtTime(toMin(v.start))}</td><td>${esc(v.doctor)}</td>
+      <td dir="ltr" class="det">${esc(v.s.details || "")}</td><td>${STATUS_AR[v.status]}</td>
+      <td><b>${v.n ?? "—"}</b>${isRenewN(v.n) ? " 🔁" : ""}</td>
+      <td><label class="chk"><input type="checkbox" data-skip="${esc(v.vk)}" ${v.skipped ? "checked" : ""}> متتحسبش</label></td></tr>`).join("");
+  const renewRows = [];
+  for (let n = RENEW_EVERY; n <= Math.max(p.total, RENEW_EVERY); n += RENEW_EVERY)
+    renewRows.push(`<label class="chk" style="margin-inline-end:14px"><input type="checkbox" data-renew="${n}" ${p.renewed[n] ? "checked" : ""}> اتجدد بعد جلسة ${n}</label>`);
+  const d = await modal(`🧑‍⚕️ ${p.name}`,
+    `<div class="reg-form">
+       <label>الاسم<input id="pName" value="${esc(e.name || p.name)}"></label>
+       <label>التليفون<input id="pPhone" dir="ltr" inputmode="tel" value="${esc(e.phone || p.phone)}"></label>
+       <label class="wide">التشخيص<input id="pDiag" value="${esc(e.diagnosis || "")}" placeholder="مثلاً: Lt knee OA / CVA Rt hemiplegia"></label>
+       <label>جلسات قبل ${shortDate(regFrom())}<input id="pBefore" type="number" min="0" value="${p.before || 0}"></label>
+       <label>ادمجه مع (تليفون أو اسم المريض التاني)<input id="pMerge" placeholder="لو نفس المريض متسجّل مرتين"></label>
+       <label class="wide">ملاحظة<input id="pNote" value="${esc(e.note || "")}"></label>
+     </div>
+     <p style="margin:8px 0 4px"><b>رقم الجلسة دلوقتي: ${p.total}</b> · التجديد الجاي بعد ${nextRenew(p.total) - p.total} جلسة</p>
+     <div style="margin:4px 0 8px">${renewRows.join("")}</div>
+     <div class="reg-visits"><table class="tbl"><thead><tr><th>اليوم</th><th>الساعة</th><th>الدكتور</th><th>العلاج</th><th>الحالة</th><th>رقم</th><th></th></tr></thead><tbody>${vrows || '<tr><td colspan="7">مفيش زيارات</td></tr>'}</tbody></table></div>
+     <p class="muted" style="font-size:12px;margin-top:6px">الأحمر في الشيت أو ✗ من الدكتور مبيتحسبش. «متتحسبش» = الزيارة دي غلط ومش للمريض ده.</p>`,
+    { ok: "احفظ" });
+  if (!d) return;
+  const name = d.querySelector("#pName").value.trim(), phone = normPhone(d.querySelector("#pPhone").value);
+  const skip = {}, renewed = {};
+  d.querySelectorAll("[data-skip]").forEach(c => { if (c.checked) skip[c.dataset.skip] = true; });
+  d.querySelectorAll("[data-renew]").forEach(c => { if (c.checked) renewed[c.dataset.renew] = p.renewed[c.dataset.renew] || cairoNow().date; });
+  const patch = { name: name === p.name && !e.name ? "" : name, phone: phone === p.phone && !e.phone ? "" : phone,
+    diagnosis: d.querySelector("#pDiag").value.trim(), note: d.querySelector("#pNote").value.trim(),
+    before: Math.max(0, parseInt(d.querySelector("#pBefore").value, 10) || 0), skip, renewed };
+  const mq = d.querySelector("#pMerge").value.trim();
+  if (mq) {
+    const mp = normPhone(mq), mk = nameKey(mq);
+    const hits = list.filter(x => x.pid !== pid && ((mp && x.phone === mp) || (!mp && nameKey(x.name) === mk)));
+    if (hits.length !== 1) { toast(hits.length ? `فيه ${hits.length} مرضى بالاسم ده — اكتب التليفون` : "ملقتش المريض التاني — اكتب تليفونه أو اسمه زي ما هو"); return; }
+    patch.merge = hits[0].pid;                       // this record's visits go to the other one
+  }
+  try { await state.store.savePatient(pid, patch); toast(patch.merge ? `اتدمج مع ${hits0name(patch.merge)} ✓` : "اتحفظ ✓"); }
+  catch (err) { console.error(err); toast("محصلش حفظ — جرّب تاني"); }
+}
+const hits0name = pid => buildReg().byPid[pid]?.name || pid;
+function normPhone(raw) {
+  let d = String(raw || "").replace(/[٠-٩]/g, c => "٠١٢٣٤٥٦٧٨٩".indexOf(c)).replace(/\D/g, "");
+  if (d.startsWith("0020")) d = d.slice(4); else if (d.startsWith("20") && d.length === 12) d = d.slice(2);
+  if (d.length === 10 && d.startsWith("1")) d = "0" + d;
+  return d.length >= 9 ? d : "";
+}
+
+/* ---- renewals: the visit that uses up the approval (12, 24, 36...) ---- */
+function regRenewals() {
+  const { visits, byPid } = buildReg();
+  return visits.filter(v => v.counted && isRenewN(v.n)).map(v => {
+    const p = byPid[v.pid];
+    return { v, p, done: !!p.renewed[v.n] };
+  }).sort((a, b) => b.v.date.localeCompare(a.v.date) || a.v.start.localeCompare(b.v.start));
+}
+function renderRenewals() {
+  const el = $("#view-renewals");
+  if (!state.admin) return adminOnly(el);
+  if (!reg.loaded) return regLoading(el);
+  const all = regRenewals(), t = cairoNow().date;
+  const rows = all.filter(r => reg.rFilter === "all" || (reg.rFilter === "done") === r.done);
+  el.innerHTML = `
+    ${regBar(`<div class="chips">${[["todo", "محتاجين تجديد"], ["done", "اتجددوا"], ["all", "الكل"]].map(([k, l]) =>
+      `<button class="chip ${reg.rFilter === k ? "on" : ""}" data-rf="${k}">${l} (${all.filter(r => k === "all" || (k === "done") === r.done).length})</button>`).join("")}</div>`)}
+    <p class="muted" style="margin:0 4px 10px">الحالة بتظهر هنا لما جلستها رقم ${RENEW_EVERY} أو ${RENEW_EVERY * 2} أو ${RENEW_EVERY * 3}… تكون في الجدول (يعني الموافقة خلصت). علّم «اتجدد» لما الموافقة الجديدة تيجي.</p>
+    <div class="card table-card"><table class="tbl reg-tbl">
+      <thead><tr><th>اليوم</th><th>الساعة</th><th class="nm">المريض</th><th>التليفون</th><th>التشخيص</th><th>الجلسة</th><th>الدكتور</th><th></th></tr></thead>
+      <tbody>${rows.map(({ v, p, done }) => `<tr class="${v.date === t ? "today" : ""} ${done ? "off" : ""}">
+        <td>${v.date === t ? "<b>النهارده</b>" : arDate(v.date, { weekday: "short", day: "numeric", month: "short" })}</td>
+        <td dir="ltr">${fmtTime(toMin(v.start))}</td><td class="nm"><b>${esc(p.name)}</b></td><td dir="ltr">${esc(p.phone) || "—"}</td>
+        <td>${esc(p.diagnosis) || "—"}</td><td><span class="pill ${done ? "" : "warn"}">${v.n}</span></td><td>${esc(v.doctor)}</td>
+        <td><button class="ghost sm" data-renew-pid="${esc(p.pid)}" data-n="${v.n}">${done ? "↩ لسه متجددش" : "✓ اتجدد"}</button>
+            <button class="ghost sm" data-open="${esc(p.pid)}">تفاصيل</button></td></tr>`).join("")}</tbody></table>
+      ${!rows.length ? `<div class="empty"><h2>${reg.rFilter === "todo" ? "مفيش حالات محتاجة تجديد دلوقتي ✓" : "مفيش"}</h2></div>` : ""}</div>`;
+  bindRegBar(el);
+  el.querySelectorAll("[data-rf]").forEach(b => b.onclick = () => { reg.rFilter = b.dataset.rf; renderRenewals(); });
+  el.querySelectorAll("[data-open]").forEach(b => b.onclick = () => editPatient(b.dataset.open));
+  el.querySelectorAll("[data-renew-pid]").forEach(b => b.onclick = async () => {
+    const pid = b.dataset.renewPid, n = b.dataset.n, p = buildReg().byPid[pid];
+    const renewed = { ...(reg.patients[pid]?.renewed || {}) };
+    if (renewed[n]) delete renewed[n]; else renewed[n] = cairoNow().date;
+    try { await state.store.savePatient(pid, { renewed }); toast(renewed[n] ? `${p.name}: اتجدد ✓` : `${p.name}: رجع لـ «محتاج تجديد»`); }
+    catch (e) { console.error(e); toast("محصلش حفظ — جرّب تاني"); }
+  });
+}
+
+/* ---- extract data: one Excel file per subject ---- */
+let xlsxP;
+const loadXlsx = () => xlsxP ||= new Promise((res, rej) => {
+  const sc = document.createElement("script");
+  sc.src = "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js";
+  sc.onload = () => res(window.XLSX); sc.onerror = () => { xlsxP = null; rej(new Error("xlsx")); };
+  document.head.appendChild(sc);
+});
+async function saveXlsx(file, sheets) {
+  const X = await loadXlsx(), wb = X.utils.book_new();
+  for (const [name, rows] of Object.entries(sheets)) {
+    const ws = X.utils.aoa_to_sheet(rows);
+    ws["!cols"] = (rows[0] || []).map((_, i) => ({ wch: Math.min(45, Math.max(8, ...rows.slice(0, 300).map(r => String(r[i] ?? "").length + 2))) }));
+    ws["!views"] = [{ RTL: false }];
+    X.utils.book_append_sheet(wb, ws, name.slice(0, 31));
+  }
+  X.writeFile(wb, file);
+}
+const exp = { from: "", to: "" };
+const inRange = d => d >= exp.from && d <= exp.to;
+const EXPORTS = {
+  patients: { label: "سجل الحالات", icon: "🧑‍⚕️", desc: "كل مريض: الاسم، التليفون، التشخيص، رقم الجلسة، أول وآخر زيارة، التجديد الجاي.", reg: true,
+    run() {
+      const { list } = buildReg();
+      const rows = list.filter(p => p.visits.some(v => inRange(v.date)) || !p.visits.length).sort((a, b) => a.name.localeCompare(b.name, "ar"));
+      return { Patients: [["Patient", "Phone", "Diagnosis", "Sessions before the site", "Sessions counted", "Current session number", "Visits booked", "Cancelled / no-show", "First visit", "Last visit", "Last doctor", "Group", "Next renewal at", "Renewals done", "Note"],
+        ...rows.map(p => [p.name, p.phone, p.diagnosis, p.before, p.total - p.before, p.total, p.visits.length, p.visits.filter(v => v.status === "cancel" || v.status === "noshow").length,
+          p.first?.date || "", p.last?.date || "", p.last?.doctor || "", p.last?.sub || "", nextRenew(p.total), Object.keys(p.renewed).sort((a, b) => a - b).join(", "), p.note])] };
+    } },
+  sessions: { label: "كل الجلسات بالأرقام", icon: "📋", desc: "كل حجز Outpatient: اليوم، الساعة، الدكتور، المريض، العلاج، حضر ولا لأ، ورقم الجلسة.", reg: true,
+    run() {
+      const { visits, byPid } = buildReg();
+      const rows = visits.filter(v => inRange(v.date)).sort((a, b) => a.date.localeCompare(b.date) || a.doctor.localeCompare(b.doctor) || a.start.localeCompare(b.start));
+      return { Sessions: [["Date", "Time", "Doctor", "Group", "Patient", "Phone", "Diagnosis", "Treatment", "Minutes", "Units", "Status", "Sheet colour", "Session number"],
+        ...rows.map(v => { const p = byPid[v.pid]; return [v.date, v.start, v.doctor, v.sub, p.name, p.phone, p.diagnosis, v.s.details || "", v.s.minutes || "", v.s.units || 1,
+          v.skipped ? "left out" : { came: "Attended", noshow: "No-show", cancel: "Cancelled", booked: "Not marked" }[v.status], v.s.sheet || "", v.n ?? ""]; })] };
+    } },
+  renewals: { label: "التجديدات", icon: "🔁", desc: "الحالات اللي وصلت 12 / 24 / 36 جلسة: اتجددت ولا لسه.", reg: true,
+    run() {
+      return { Renewals: [["Date", "Time", "Patient", "Phone", "Diagnosis", "Session number", "Doctor", "Renewed", "Renewed on"],
+        ...regRenewals().filter(r => inRange(r.v.date)).reverse().map(({ v, p, done }) => [v.date, v.start, p.name, p.phone, p.diagnosis, v.n, v.doctor, done ? "Yes" : "No", p.renewed[v.n] || ""])] };
+    } },
+  doctors: { label: "إحصائيات الدكاترة", icon: "👩‍⚕️", desc: "لكل دكتور: الأيام، الجلسات، الحالات، الكنسل، البنفسجي والأصفر — حسب الجدول وحسب الدكاترة.",
+    run() {
+      const out = {};
+      for (const [src, title] of [["sheet", "By sheet"], ["doctors", "By doctors"]]) {
+        const keep = state.source; state.source = src;
+        const rows = rowsIn({ from: exp.from, to: exp.to }); state.source = keep;
+        const by = [...groupBy(rows, r => r.id + "|" + r.dept).values()].map(rs => ({ r: rs[0], a: agg(rs) }))
+          .sort((x, y) => x.r.dept.localeCompare(y.r.dept) || y.a.sessions - x.a.sessions);
+        out[title] = [["Doctor", "Department", "Group", "Days", "Sessions", "Cases", "No-show / cancelled", "Cancel rate", "Purple sessions", "Yellow (inpatient) sessions", "Treatments"],
+          ...by.map(({ r, a }) => [r.name, r.dept, r.sub, a.nDays, a.sessions, a.cases, a.noShow, fmtP(a.rate), a.purple, a.yellow, a.treatTotal])];
+      }
+      return out;
+    } },
+  depts: { label: "الأقسام بالأيام", icon: "🏥", desc: "لكل قسم: إجمالي الفترة، وكل يوم لوحده، وأنواع العلاج.",
+    run() {
+      const keep = state.source; state.source = "sheet";
+      const rows = rowsIn({ from: exp.from, to: exp.to }); state.source = keep;
+      const deps = [...groupBy(rows, r => r.dept).entries()].map(([k, rs]) => [k, agg(rs)]).sort((a, b) => b[1].sessions - a[1].sessions);
+      const days = [...groupBy(rows, r => r.date + "|" + r.dept).entries()].map(([k, rs]) => [...k.split("|"), agg(rs)]).sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
+      const tAll = agg(rows).treat;
+      return {
+        Departments: [["Department", "Doctors", "Days", "Sessions", "Cases", "Cancelled", "Cancel rate", "Purple", "Yellow (inpatient)", "Treatments"],
+          ...deps.map(([k, a]) => [k, a.doctors, a.nDays, a.sessions, a.cases, a.noShow, fmtP(a.rate), a.purple, a.yellow, a.treatTotal])],
+        "By day": [["Date", "Department", "Doctors", "Sessions", "Cases", "Cancelled"], ...days.map(([d, k, a]) => [d, k, a.doctors, a.sessions, a.cases, a.noShow])],
+        Treatments: [["Treatment", "Count"], ...Object.entries(tAll).sort((a, b) => b[1] - a[1])],
+      };
+    } },
+};
+async function runExport(k) {
+  const x = EXPORTS[k];
+  if (x.reg && !reg.loaded) { await loadReg(); if (!reg.loaded) return; }
+  try { await saveXlsx(`${k}_${exp.from}_${exp.to}.xlsx`, x.run()); }
+  catch (e) { console.error(e); toast("محصلش تحميل الملف — اتأكد من النت وجرّب تاني"); }
+}
+function renderExport() {
+  const el = $("#view-export");
+  if (!state.admin) return adminOnly(el);
+  const t = cairoNow().date;
+  exp.from ||= regFrom() > monthStart(t) ? regFrom() : monthStart(t); exp.to ||= t;
+  el.innerHTML = `<div class="card filters"><div class="filter-row">
+      <b>الفترة:</b>
+      <label class="field">من <input type="date" id="expFrom" value="${exp.from}"></label>
+      <label class="field">لحد <input type="date" id="expTo" value="${exp.to}"></label>
+      <div class="chips">${[["m", "الشهر ده"], ["l", "الشهر اللي فات"], ["r", "من أول السجل"]].map(([k, l]) => `<button class="chip" data-ep="${k}">${l}</button>`).join("")}</div>
+      <button class="primary" id="expAll" style="margin-inline-start:auto">⬇ نزّل الملفات كلها</button></div></div>
+    <div class="export-grid">${Object.entries(EXPORTS).map(([k, x]) => `<div class="card export-card">
+      <div class="ic">${x.icon}</div><h3>${x.label}</h3><p>${x.desc}</p>
+      ${x.reg ? `<small class="muted">Outpatient · من ${shortDate(regFrom())}</small>` : `<small class="muted">من الأيام اللي دخلت الإحصائيات</small>`}
+      <button class="ghost" data-exp="${k}">⬇ Excel</button></div>`).join("")}</div>`;
+  const set = (f, to) => { exp.from = f; exp.to = to; renderExport(); };
+  el.querySelector("#expFrom").onchange = e => { exp.from = e.target.value; };
+  el.querySelector("#expTo").onchange = e => { exp.to = e.target.value; };
+  el.querySelectorAll("[data-ep]").forEach(b => b.onclick = () => {
+    const k = b.dataset.ep;
+    if (k === "m") set(monthStart(t), t);
+    else if (k === "l") { const l = addDays(monthStart(t), -1); set(monthStart(l), l); }
+    else set(regFrom(), t);
+  });
+  el.querySelectorAll("[data-exp]").forEach(b => b.onclick = () => runExport(b.dataset.exp));
+  el.querySelector("#expAll").onclick = async () => { for (const k of Object.keys(EXPORTS)) { await runExport(k); await new Promise(r => setTimeout(r, 700)); } };
+}
+
+/* ---- management: every admin setting in one place ---- */
+function renderManage() {
+  const el = $("#view-manage");
+  if (!state.admin) return adminOnly(el);
+  const s = state.settings, nDept = Object.keys(s.depts || {}).length, made = Object.keys(s.viewers || {}).length;
+  const card = (id, icon, title, desc, btn) => `<div class="card manage-card"><div class="ic">${icon}</div><div class="tx"><h3>${title}</h3><p>${desc}</p></div><button class="ghost" id="${id}">${btn}</button></div>`;
+  el.innerHTML = `<div class="manage-grid">
+    ${card("mDepts", "🎨", "الأقسام وألوانها", `${nDept} قسم. الدكتور بيتحط في قسمه من فوق عموده في تاب اليوم.`, "عدّل الأقسام")}
+    ${card("mAcct", "👥", "حسابات الأقسام", `${made} حساب معمول. كل حساب بيشوف إحصائيات قسمه بس.`, "الحسابات والباسوردات")}
+    ${card("mNotices", "📢", "الإعلانات", `${(s.notices || []).length} إعلان باين للدكاترة فوق الجدول.`, "اكتب / امسح إعلان")}
+    ${card("mShowAll", s.showAll !== false ? "👁" : "🙈", "عرض الجدول للدكاترة", s.showAll !== false ? "دلوقتي: الجدول كله باين للكل." : "دلوقتي: كل دكتور بيختار اسمه ويشوف جدوله بس.", s.showAll !== false ? "خلّي كل دكتور يشوف جدوله بس" : "اعرض الجدول كله")}
+    ${card("mSrc", "🔗", "لينك شيت السكرتارية", "لو الملف أو اللينك اتغير، حط الجديد هنا.", "عدّل اللينك")}
+    ${card("mRefresh", "🔄", "حدّث من الشيت", `يقرا الشيت تاني لأي يوم في الشهر (خلال 5–10 دقايق). ${refreshStatus()}`, "حدّث")}
+    ${card("mDelete", "🗑", "مسح داتا", "يمسح أيام من الجدول والإحصائيات. المسح مش بيرجع.", "مسح أيام")}
+  </div>`;
+  el.querySelector("#mDepts").onclick = manageDepts;
+  el.querySelector("#mAcct").onclick = manageAccounts;
+  el.querySelector("#mNotices").onclick = manageNotices;
+  el.querySelector("#mSrc").onclick = editSource;
+  el.querySelector("#mRefresh").onclick = askRefresh;
+  el.querySelector("#mDelete").onclick = deleteData;
+  el.querySelector("#mShowAll").onclick = async () => {
+    const on = state.settings.showAll === false;
+    await saveSettings({ showAll: on });
+    toast(on ? "الجدول كله بقى باين للكل" : "كل دكتور هيختار اسمه ويشوف جدوله بس");
+  };
+}
+
 /* ---------------- boot ---------------- */
 (async function boot() {
   state.store = await createStore();
@@ -1135,6 +1502,8 @@ function renderAnalysis() {
     $("#adminBtn").classList.toggle("on", can);
     $("#adminBtn").textContent = state.admin ? "🔓 أدمن" : state.viewer ? `🔓 ${VIEWERS[state.viewer].label}` : "🔒 دخول";
     document.querySelectorAll('.tabs [data-view="stats"], .tabs [data-view="analysis"]').forEach(b => b.hidden = !can);
+    document.querySelectorAll(".tabs [data-admin]").forEach(b => b.hidden = !state.admin);   // patients, renewals, export, management
+    if (!state.admin && ADMIN_VIEWS.includes(state.view)) { setView(can ? "stats" : "today"); return; }
     document.querySelector(".tabs").classList.toggle("solo", !can);
     if (state.viewer) state.rep.dept = "all";
     if (can && !state.unsubStats) {
@@ -1151,6 +1520,7 @@ function renderAnalysis() {
   state.store.onSettings(s => { state.settings = { depts: {}, assign: {}, subs: {}, ...s }; render(); });
   const askedView = new URLSearchParams(location.search).get("view");  // ?view=stats|analysis (admin)
   if (canStats() && ["stats", "analysis"].includes(askedView)) setView(askedView);
+  if (ADMIN_VIEWS.includes(askedView) && (state.admin || !state.store.demo)) setView(askedView);   // sign-in check comes later live
   const askedDay = new URLSearchParams(location.search).get("day");   // ?day=YYYY-MM-DD opens that day
   if (/^\d{4}-\d{2}-\d{2}$/.test(askedDay || "")) { state.override = true; watchDay(askedDay); }
   state.store.onOpenDays(onOpenDays);

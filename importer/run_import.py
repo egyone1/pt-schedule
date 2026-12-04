@@ -203,6 +203,19 @@ def remember_subs(db, doctors):
             d["sub"] = official[k]
 
 
+def take_phones(db, date, doctors):
+    """Patients' phone numbers never go in days/ (anyone can read a day): they are taken off the sessions
+    here and kept in phones/{date} (admin + importer only) for the patients register."""
+    by_id = {}
+    for d in (doctors.values() if isinstance(doctors, dict) else doctors):
+        for s in d.get("sessions", []):
+            ph = s.pop("phone", "")
+            if ph:
+                by_id[s["id"]] = ph
+    _safe(lambda: db.set("phones/" + date, {"date": date, "byId": by_id}))
+    return by_id
+
+
 def close_day(db, date, doc):
     db.set("stats/" + date, {"date": date, "doctors": summarize(doc), "autoClosed": True})
     db.update("days/" + date, {"status": "closed", "autoClosed": True,
@@ -219,6 +232,7 @@ def resync_day(db, wb, date):
     par = parse_day(wb, dt.date.fromisoformat(date))
     if not par or not par["doctors"]:
         return "no tab in the sheet"
+    take_phones(db, date, par["doctors"])
     stamp = dt.datetime.now(CAIRO).isoformat()
     if live is None:
         par.update({"status": "open", "importedAt": stamp})
@@ -245,6 +259,9 @@ def resync_day(db, wb, date):
         for x in d["sessions"]:
             new_at.setdefault(x["start"], []).append(x)
         for t, xs in new_at.items():
+            if len(xs) > 1 and len(old_at.get(t, [])) == 1 and not any(x.get("status") for x in xs):
+                for x in xs:                           # one cell split into its patients (Aqua): same mark
+                    x["status"] = old_at[t][0].get("status", 0)
             if len(xs) == 1 and len(old_at.get(t, [])) == 1:
                 x, ox = xs[0], old_at[t][0]
                 if not x.get("status") and ox.get("status"):
@@ -253,7 +270,7 @@ def resync_day(db, wb, date):
                     x.update(units=ox["units"], unitsManual=True, reviewed=True,
                              **{k: ox[k] for k in ("unitsBy", "unitsAt") if k in ox})
         if o.get("submitted") and not d.get("submitted") and \
-                [x["start"] for x in o["sessions"]] == [x["start"] for x in d["sessions"]]:
+                sorted({x["start"] for x in o["sessions"]}) == sorted({x["start"] for x in d["sessions"]}):
             d["submitted"], d["submittedAt"] = True, o.get("submittedAt")
             d.pop("changedAt", None)
             if d["name"] in changed:
@@ -357,6 +374,8 @@ def main():
             raise
         _safe(lambda: db.update("private/source", {"lastOkAt": dt.datetime.now(CAIRO).isoformat(), "lastError": ""}))
         parsed = parse_day(path, day)
+    if parsed and parsed["doctors"]:
+        take_phones(db, date, parsed["doctors"])
     if not parsed or not parsed["doctors"]:
         _safe(lambda: db.update("private/source", {"noTab": date, "noTabAt": dt.datetime.now(CAIRO).isoformat()}))
         print("no tab for %s in the workbook - nothing imported" % day)

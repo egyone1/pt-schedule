@@ -1,5 +1,5 @@
 // Data layer: Firebase (live) or localStorage (demo, when config.js has no apiKey).
-import { firebaseConfig } from "./config.js?v=35";
+import { firebaseConfig } from "./config.js?v=36";
 
 // Treatment codes the secretaries write in a booking ("mt+es+us", "mt*2", "hot mgt") -> one name each.
 // Keep in step with importer/codes.py (same list, same rules).
@@ -112,6 +112,15 @@ async function firebaseStore() {
     // admin: ask the importer to re-read the sheet for these days (picked up within ~10 minutes)
     requestRefresh: dates => fs.setDoc(fs.doc(db, "private", "refresh"), { requestedAt: nowIso(), dates }, { merge: true }),
     onRefresh: cb => fs.onSnapshot(fs.doc(db, "private", "refresh"), s => cb(s.exists() ? s.data() : {}), () => cb({})),
+    // patients register (admin): the days from the start date + the phone numbers kept apart by the importer
+    async loadRegister(from) {
+      const days = (await fs.getDocs(fs.query(fs.collection(db, "days"), fs.where("date", ">=", from)))).docs.map(d => d.data());
+      const ph = (await fs.getDocs(fs.collection(db, "phones")).catch(() => ({ docs: [] }))).docs.map(d => d.data());
+      return { days, phones: Object.fromEntries(ph.filter(x => x.date >= from).map(x => [x.date, x.byId || {}])) };
+    },
+    onPatients: cb => fs.onSnapshot(fs.collection(db, "patients"), snap => cb(Object.fromEntries(snap.docs.map(d => [d.id, d.data()]))), () => cb({})),
+    // mergeFields: the fields written replace what was there (a map like "skip" must lose unticked visits)
+    savePatient: (pid, data) => fs.setDoc(fs.doc(db, "patients", pid), { ...data, at: nowIso() }, { mergeFields: [...Object.keys(data), "at"] }),
     async setSessions(date, key, sessions, dayClosed) {
       await fs.updateDoc(dayRef(date), { [`doctors.${key}.sessions`]: sessions, updatedAt: nowIso() });
       if (dayClosed) await this._restat(date);         // totals change once the day is closed or after the 9 PM read
@@ -194,6 +203,11 @@ async function demoStore() {
     getSource: async () => ({ ...(data.source || {}) }),
     async requestRefresh(dates) { data.refresh = { requestedAt: nowIso(), dates }; save(); },
     onRefresh: cb => sub(() => cb({ ...(data.refresh || {}) })),
+    async loadRegister(from) {
+      return { days: Object.values(data.days).filter(d => d.date >= from).map(clone), phones: clone(data.phones || {}) };
+    },
+    onPatients: cb => sub(() => cb(clone(data.patients || {}))),
+    async savePatient(pid, p) { data.patients = data.patients || {}; data.patients[pid] = { ...(data.patients[pid] || {}), ...p, at: nowIso() }; save(); },
     async saveSource(url) { data.source = { ...(data.source || {}), shareUrl: url, changedAt: nowIso() }; save(); },
     async setSessions(date, key, sessions) {
       const day = data.days[date];

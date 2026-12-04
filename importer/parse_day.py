@@ -82,6 +82,96 @@ def split_booking(text):
     return name, " · ".join(details)
 
 
+_PHONE_IN = re.compile(r"\+?\d[\d \-]{8,}\d")
+_NOTE_START = ("بعد", "قبل", "فقط", "عدم", "ممنوع", "مع د", "تبع")
+
+
+def norm_phone(raw):
+    """'+20 100 649 1006' / '1006491006' / '01006491006' -> '01006491006' ('' if it isn't a phone)."""
+    toks = [re.sub(r"\D", "", t) for t in re.split(r"[\s\-]+", raw or "")]
+    long_toks = [t for t in toks if len(t) >= 9]
+    d = long_toks[0] if long_toks else "".join(toks)   # "1000006663 1120" -> the phone, not the extra number
+    if d.startswith("0020"):
+        d = d[4:]
+    elif d.startswith("20") and len(d) == 12:
+        d = d[2:]
+    if len(d) == 10 and d[0] == "1":
+        d = "0" + d
+    return d if 9 <= len(d) <= 13 else ""
+
+
+def _is_patient_line(l, first):
+    if not re.search(r"[؀-ۿ]", l) or l.startswith(NOTE_WORDS) or len(l) <= 2:
+        return False
+    if first:
+        return True
+    head = re.split(r"\s+[a-zA-Z]", l)[0]                    # "حسن كمال aq" -> "حسن كمال"
+    return (len(head.split()) >= 2 and not re.search(r"[0-9٠-٩]", head)
+            and not re.match(r"^د\s*[/\.\s]", l) and not l.startswith(_NOTE_START))
+
+
+def split_patients(text):
+    """One booking cell -> [{name, details, phone}], one per patient. Aqua / group cells can hold two or
+    more patients ("name phone aq" then "name phone"); each becomes its own session (Dec 2026)."""
+    groups = []                      # [name, [detail lines], phone]
+    pre_phone, pre_details = "", []
+    pieces = []                      # a line with two patients ("name phone aq name phone") -> one piece each
+    for raw in str(text or "").splitlines():
+        line = re.sub(r"[\"$`⁦⁩]+", "", raw.strip().strip(JUNK)).strip()
+        last = 0
+        for m in _PHONE_IN.finditer(line):
+            pieces.append(line[last:m.end()]); last = m.end()
+        pieces.append(line[last:])
+    for line in pieces:
+        line = line.strip()
+        if not line:
+            continue
+        lead = re.match(r"^([a-zA-Z][a-zA-Z0-9*+×\s.]*?)\s+(?=[؀-ۿ])", line)
+        if lead and groups:          # "aq حسن كمال" -> "aq" belongs to the patient before
+            groups[-1][1].append(lead.group(1).strip()); line = line[lead.end():]
+        phones = [norm_phone(m) for m in _PHONE_IN.findall(line)]
+        phones = [x for x in phones if x]
+        rest = _PHONE_IN.sub("", line).strip()
+        if PHONE_RE.match(line):
+            rest = ""
+        if rest and _is_patient_line(rest, first=not groups):
+            name, codes = split_name_codes(rest)
+            # "name1 Top Vip aq name2 phone": a second patient right after the first one's codes
+            m2 = re.match(r"^([a-zA-Z0-9*+×\s.]+?)\s+([؀-ۿ].*)$", codes or "")
+            if m2 and _is_patient_line(m2.group(2), first=False):
+                groups.append([name, [m2.group(1).strip()], ""])
+                n2, c2 = split_name_codes(m2.group(2))
+                groups.append([n2, [c2] if c2 else [], phones[0] if phones else ""])
+                continue
+            groups.append([name, [codes] if codes else [], phones[0] if phones else ""])
+            continue
+        target = groups[-1] if groups else None
+        if phones:
+            if target is not None and not target[2]:
+                target[2] = phones[0]
+            elif target is None and not pre_phone:
+                pre_phone = phones[0]
+        if rest:
+            (target[1] if target is not None else pre_details).append(rest)
+    if not groups:                   # Latin-only names such as "Johnson"
+        lines = clean_lines(text)
+        names = [l for l in lines if not l.startswith(NOTE_WORDS)][:1]
+        if not names:
+            return []
+        name, codes = split_name_codes(names[0])
+        det = [codes] if codes else []
+        det += [l for l in lines if l not in names]
+        return [{"name": name, "details": " · ".join(det), "phone": pre_phone}]
+    groups[0][1][:0] = pre_details
+    if pre_phone and not groups[0][2]:
+        groups[0][2] = pre_phone
+    shared = next((g[1] for g in groups if g[1]), [])       # a group cell often writes "aq" once for all
+    out = []
+    for name, det, phone in groups:
+        out.append({"name": name, "details": " · ".join(det or shared), "phone": phone})
+    return out
+
+
 _NAME_CODES = re.compile(r"^([^a-zA-Z]*[؀-ۿ][^a-zA-Z]*?)\s+([a-zA-Z].*)$")
 
 
@@ -203,13 +293,19 @@ def parse_day(path_or_wb, day):
             start = row_time.get(r)
             if start is None:
                 continue
-            name, details = split_booking(v)
-            if not name or name.strip().lower() in NOT_PATIENT:
+            pats = split_patients(v)
+            # a 2nd name is a patient only with its own phone, or in Aqua (group sessions); otherwise it is a
+            # note such as the doctor's name ("اسلام حمدي" in I Hamdi's column)
+            pats = pats[:1] + [x for x in pats[1:] if x["phone"] or "aqua" in str(sections.get(c, "")).lower()]
+            for pi, pat in enumerate(pats):              # each patient of a group cell is its own session
+              name, details = pat["name"], pat["details"]
+              if not name or name.strip().lower() in NOT_PATIENT:
                 continue
-            dur = rows * SLOT_MIN
-            end_dt = dt.datetime.combine(day, start) + dt.timedelta(minutes=dur)
-            sessions.append({
-                "id": "r%dc%d" % (r, c),
+              dur = rows * SLOT_MIN
+              end_dt = dt.datetime.combine(day, start) + dt.timedelta(minutes=dur)
+              sessions.append({
+                "id": "r%dc%d" % (r, c) + ("p%d" % pi if pi else ""),
+                "phone": pat["phone"],                      # kept out of the public day (see run_import)
                 "patient": name,
                 "details": details,
                 "start": start.strftime("%H:%M"),
@@ -220,7 +316,7 @@ def parse_day(path_or_wb, day):
                 "unknown": unknown_words(details),          # words not understood -> admin's review list
                 "sheet": sheet_mark(ws.cell(r, c)),   # red = cancelled, yellow = inpatient
                 "status": 0,
-            })
+              })
         if sessions:
             doctors.append({
                 "key": re.sub(r"[^a-z0-9]+", "_", clean_name(head).lower()).strip("_") + "_c%d" % c,

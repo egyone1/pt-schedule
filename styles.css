@@ -368,3 +368,49 @@ table.rep tr.subrow td.nm { padding-inline-start: 34px; }
 
 .card.kpi.purple { border-top: 4px solid #7030a0; }
 .card.kpi.yellow { border-top: 4px solid #e0b400; }
+
+/* two patients at the same time in one column (Aqua group cells): side by side */
+.col.wide { width: calc(var(--col) * 1.7); flex-basis: calc(var(--col) * 1.7); }
+.sess.lane { inset-inline-end: auto; width: calc((100% - 8px) / var(--lns) - 3px);
+  inset-inline-start: calc(4px + (100% - 8px) * var(--ln) / var(--lns)); padding-inline: 6px 22px; }
+
+/* admin tabs: patients register, renewals, extract data, management */
+.tabs { overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+.tabs button { white-space: nowrap; }
+.reg-bar .filter-row { align-items: center; }
+.reg-bar .search { flex: 1 1 260px; min-width: 200px; }
+.reg-meta { font-size: 12.5px; color: var(--text-3); }
+.reg-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.table-card { overflow-x: auto; padding: 0; }
+.reg-tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.reg-tbl th, .reg-tbl td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.reg-tbl thead th { position: sticky; top: 0; background: var(--surface-2); font-weight: 600; color: var(--text-2); }
+.reg-tbl tbody tr:hover { background: var(--surface-2); }
+.reg-tbl tr.today { background: var(--brand-soft); }
+tr.off td { opacity: .55; }
+.muted { color: var(--text-3); }
+.pill { display: inline-block; padding: 1px 9px; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--line); font-weight: 700; font-size: 12.5px; }
+.pill.warn { background: #fff3d6; border-color: #e9b949; color: #8a5a00; }
+.ghost.sm { padding: 3px 10px; font-size: 12.5px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { border: 1px solid var(--line-strong); background: var(--surface); border-radius: 99px; padding: 4px 12px; font-size: 13px; color: var(--text-2); }
+.chip.on { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
+.reg-form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.reg-form label { display: grid; gap: 3px; font-size: 12.5px; color: var(--text-2); }
+.reg-form .wide { grid-column: 1 / -1; }
+.reg-visits { max-height: 38vh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+.reg-visits .tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.reg-visits th, .reg-visits td { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.reg-visits .det { max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.chk { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; white-space: nowrap; }
+.chk input { width: auto; margin: 0; }
+#modal:has(.reg-form) { width: min(860px, 96vw); }
+.export-grid, .manage-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+.export-card, .manage-card { padding: 16px; display: flex; flex-direction: column; gap: 6px; }
+.export-card .ic, .manage-card .ic { font-size: 28px; }
+.export-card h3, .manage-card h3 { margin: 0; font-size: 16px; }
+.export-card p, .manage-card p { margin: 0; font-size: 13px; color: var(--text-2); flex: 1; }
+.export-card button, .manage-card button { align-self: flex-start; margin-top: 6px; }
+.manage-card .tx { flex: 1; display: grid; gap: 4px; }
+.manage-card .refresh-st { display: block; margin-top: 4px; }
+@media (max-width: 640px) { .reg-form { grid-template-columns: 1fr; } }

@@ -37,6 +37,16 @@ service cloud.firestore {
       allow read, write: if isAdmin() || isImporter();
     }
 
+    // patients' phone numbers per day (taken off the public days by the importer) - admin + importer only
+    match /phones/{date} {
+      allow read, write: if isAdmin() || isImporter();
+    }
+
+    // patients register (diagnosis, sessions before the site, merges, renewals) - admin only
+    match /patients/{pid} {
+      allow read, write: if isAdmin();
+    }
+
     // per-day totals for the statistics / analysis tabs
     match /stats/{date} {
       allow read: if isAdmin() || isViewer();    // admin + department accounts
