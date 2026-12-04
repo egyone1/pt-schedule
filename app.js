@@ -1,5 +1,5 @@
-import { createStore } from "./store.js?v=36";
-import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=36";
+import { createStore } from "./store.js?v=37";
+import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=37";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -65,6 +65,8 @@ function render() {
   else if (state.view === "renewals") renderRenewals();
   else if (state.view === "export") renderExport();
   else if (state.view === "manage") renderManage();
+  else if (state.view === "absence") renderAbsence();
+  else if (state.view === "charts") renderCharts();
   else renderAnalysis();
 }
 
@@ -244,7 +246,7 @@ function sessHTML(doc, s, top, height, ctl = state.admin, lane = null) {
   const two = label ? `<span class="x2 ${review ? "rev" : ""} ${u === 1 && !review ? "one" : ""} ${can ? "ux" : ""}" ${can ? `role="button" data-ux-key="${esc(doc.key)}" data-ux-id="${esc(s.id)}"` : ""} title="${tip}${can ? " · دوس للتغيير" : ""}">${label}</span>` : "";
   return `<button class="sess s${s.status || 0}${locked}${lane && lane.lns > 1 ? " lane" : ""}" data-key="${esc(doc.key)}" data-id="${esc(s.id)}" ${style}
     title="${esc(s.patient)} — ${esc(s.details)}">
-    <span class="mark" aria-hidden="true"></span>${two}<span class="p">${esc(s.patient)}</span>
+    <span class="mark" aria-hidden="true"></span>${two}<span class="p">${regBadge(state.day?.date, s.id)}${esc(s.patient)}</span>
     <span class="t">${fmtTime(toMin(s.start))} – ${fmtTime(toMin(s.end))}</span>
     ${s.details ? `<span class="d">${esc(s.details)}</span>` : ""}</button>`;
 }
@@ -565,6 +567,7 @@ function adminDayBar() {
 }
 function bindAdminBar() {
   if (!state.admin) return;
+  if (!reg.loaded) loadReg();                    // session numbers + renewal alerts on the cards
   $("#adminDate")?.addEventListener("change", e => { state.override = true; watchDay(e.target.value); });
   $("#closeDay")?.addEventListener("click", async () => {
     if (await modal("قفل اليوم", "اللي متعلّمش هيفضل مش متحسوب. تقفل؟", { ok: "اقفل" })) {
@@ -1139,7 +1142,7 @@ function renderAnalysis() {
 // leave a visit out, and tick a renewal done. Visit 12, 24, 36... = the approval is used up -> Renewals.
 const REG_FROM = "2026-12-01";
 const RENEW_EVERY = 12;
-const ADMIN_VIEWS = ["patients", "renewals", "export", "manage"];
+const ADMIN_VIEWS = ["patients", "renewals", "absence", "charts", "export", "manage"];
 const reg = { loaded: false, loading: false, days: [], phones: {}, patients: {}, q: "", sort: "last", rFilter: "todo", rFrom: "", unsub: null, data: null };
 
 const arNorm = s => String(s || "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/ـ/g, "");
@@ -1149,13 +1152,13 @@ const visitStatus = s => s.sheet === "red" ? "cancel" : s.status === 2 ? "noshow
 const STATUS_AR = { came: "حضر", noshow: "محضرش", cancel: "كنسل (أحمر)", booked: "لسه" };
 
 async function loadReg(force) {
-  if (reg.loading || (reg.loaded && !force)) return;
+  if (reg.loading || (reg.loaded && !force) || (reg.failed && !force)) return;   // a failed load waits for the reload button
   reg.loading = true;
   if (!reg.unsub) reg.unsub = state.store.onPatients(p => { reg.patients = p; reg.data = null; if (ADMIN_VIEWS.includes(state.view)) render(); });
   try {
     const r = await state.store.loadRegister(regFrom());
-    reg.days = r.days; reg.phones = r.phones; reg.loaded = true; reg.data = null; reg.at = new Date();
-  } catch (e) { console.error(e); toast("محصلش تحميل سجل الحالات — جرّب تاني"); }
+    reg.days = r.days; reg.phones = r.phones; reg.loaded = true; reg.failed = false; reg.data = null; reg.at = new Date();
+  } catch (e) { console.error(e); reg.failed = true; toast("محصلش تحميل سجل الحالات — دوس «حمّل من جديد»"); }
   reg.loading = false;
   render();
 }
@@ -1214,7 +1217,10 @@ function buildReg() {
 }
 
 const regLoading = el => {
-  el.innerHTML = `<div class="empty"><div class="big">⏳</div><h2>بيحمّل سجل الحالات…</h2><p>كل أيام Outpatient من ${arDate(regFrom(), { day: "numeric", month: "long", year: "numeric" })}.</p></div>`;
+  el.innerHTML = reg.failed && !reg.loading
+    ? `<div class="empty"><div class="big">⚠</div><h2>محصلش تحميل سجل الحالات</h2><button class="primary" id="regRetry">حمّل من جديد</button></div>`
+    : `<div class="empty"><div class="big">⏳</div><h2>بيحمّل سجل الحالات…</h2><p>كل أيام Outpatient من ${arDate(regFrom(), { day: "numeric", month: "long", year: "numeric" })}.</p></div>`;
+  el.querySelector("#regRetry")?.addEventListener("click", () => loadReg(true));
   loadReg();
 };
 const regBar = extra => `<div class="card filters reg-bar">
@@ -1225,6 +1231,18 @@ const regBar = extra => `<div class="card filters reg-bar">
 const bindRegBar = el => { el.querySelector("#regReload")?.addEventListener("click", () => loadReg(true)); };
 const nextRenew = n => (Math.floor(n / RENEW_EVERY) + 1) * RENEW_EVERY;
 const isRenewN = n => n && n % RENEW_EVERY === 0;
+const isNearN = n => n && n % RENEW_EVERY === RENEW_EVERY - 1;
+// the session number + alert colour on a card of the schedule (admin, Outpatient, once the register is loaded)
+function regBadge(date, id) {
+  if (!state.admin || !reg.loaded) return "";
+  const R = buildReg();
+  R.byVk ||= Object.fromEntries(R.visits.map(v => [v.vk, v]));
+  const v = R.byVk[date + "_" + id];
+  if (!v || !v.n) return "";
+  const done = R.byPid[v.pid]?.renewed[isNearN(v.n) ? v.n + 1 : v.n];
+  const cls = isRenewN(v.n) && !done ? "red" : isNearN(v.n) && !done ? "orange" : "";
+  return `<span class="rn ${cls}" title="${isRenewN(v.n) ? "آخر جلسة في الموافقة — محتاج تجديد" : isNearN(v.n) ? "الجلسة الجاية آخر جلسة في الموافقة" : "رقم الجلسة"}">#${v.n}</span>`;
+}
 
 function renderPatients() {
   const el = $("#view-patients");
@@ -1255,7 +1273,8 @@ function renderPatients() {
         <td dir="ltr">${esc(p.phone) || '<span class="muted">—</span>'}</td>
         <td>${esc(p.diagnosis) || '<span class="muted">—</span>'}</td>
         <td><b>${p.total}</b>${p.before ? ` <small class="muted">(${p.before} قبل)</small>` : ""}</td>
-        <td>${isRenewN(p.total) && !p.renewed[p.total] ? `<span class="pill warn">جلسة ${p.total} — محتاج تجديد</span>` : `بعد ${nextRenew(p.total) - p.total}`}</td>
+        <td>${isRenewN(p.total) && !p.renewed[p.total] ? `<span class="pill bad">جلسة ${p.total} — محتاج تجديد</span>`
+          : isNearN(p.total) && !p.renewed[p.total + 1] ? `<span class="pill warn">جلسة ${p.total} — الجاية آخر جلسة</span>` : `بعد ${nextRenew(p.total) - p.total}`}</td>
         <td>${p.last ? shortDate(p.last.date) : "—"}</td><td>${esc(p.last?.doctor || "")}</td>
         <td><button class="ghost sm" data-open="${esc(p.pid)}">تفاصيل / تعديل</button></td></tr>`).join("")}</tbody></table>
       ${rows.length > shown.length ? `<p class="muted" style="padding:8px 12px">باين أول ${shown.length} من ${rows.length} — دوّر عشان تلاقي الباقي.</p>` : ""}
@@ -1323,10 +1342,10 @@ function normPhone(raw) {
 /* ---- renewals: the visit that uses up the approval (12, 24, 36...) ---- */
 function regRenewals() {
   const { visits, byPid } = buildReg();
-  return visits.filter(v => v.counted && isRenewN(v.n)).map(v => {
-    const p = byPid[v.pid];
-    return { v, p, done: !!p.renewed[v.n] };
-  }).sort((a, b) => b.v.date.localeCompare(a.v.date) || a.v.start.localeCompare(b.v.start));
+  return visits.filter(v => v.counted && (isRenewN(v.n) || isNearN(v.n))).map(v => {
+    const p = byPid[v.pid], key = isNearN(v.n) ? v.n + 1 : v.n;
+    return { v, p, key, near: isNearN(v.n), done: !!p.renewed[key] };
+  }).filter(r => !r.near || !r.p.visits.some(x => x.n === r.key))   // reached 12 -> only the red row stays.sort((a, b) => b.v.date.localeCompare(a.v.date) || a.v.start.localeCompare(b.v.start));
 }
 function renderRenewals() {
   const el = $("#view-renewals");
@@ -1337,14 +1356,14 @@ function renderRenewals() {
   el.innerHTML = `
     ${regBar(`<div class="chips">${[["todo", "محتاجين تجديد"], ["done", "اتجددوا"], ["all", "الكل"]].map(([k, l]) =>
       `<button class="chip ${reg.rFilter === k ? "on" : ""}" data-rf="${k}">${l} (${all.filter(r => k === "all" || (k === "done") === r.done).length})</button>`).join("")}</div>`)}
-    <p class="muted" style="margin:0 4px 10px">الحالة بتظهر هنا لما جلستها رقم ${RENEW_EVERY} أو ${RENEW_EVERY * 2} أو ${RENEW_EVERY * 3}… تكون في الجدول (يعني الموافقة خلصت). علّم «اتجدد» لما الموافقة الجديدة تيجي.</p>
+    <p class="muted" style="margin:0 4px 10px"><span class="pill warn">11</span> الجلسة الجاية آخر جلسة (جهّز التجديد) · <span class="pill bad">12</span> آخر جلسة في الموافقة (24، 36… كمان). علّم «اتجدد» لما الموافقة الجديدة تيجي.</p>
     <div class="card table-card"><table class="tbl reg-tbl">
       <thead><tr><th>اليوم</th><th>الساعة</th><th class="nm">المريض</th><th>التليفون</th><th>التشخيص</th><th>الجلسة</th><th>الدكتور</th><th></th></tr></thead>
-      <tbody>${rows.map(({ v, p, done }) => `<tr class="${v.date === t ? "today" : ""} ${done ? "off" : ""}">
+      <tbody>${rows.map(({ v, p, done, near, key }) => `<tr class="${v.date === t ? "today" : ""} ${done ? "off" : ""}">
         <td>${v.date === t ? "<b>النهارده</b>" : arDate(v.date, { weekday: "short", day: "numeric", month: "short" })}</td>
         <td dir="ltr">${fmtTime(toMin(v.start))}</td><td class="nm"><b>${esc(p.name)}</b></td><td dir="ltr">${esc(p.phone) || "—"}</td>
-        <td>${esc(p.diagnosis) || "—"}</td><td><span class="pill ${done ? "" : "warn"}">${v.n}</span></td><td>${esc(v.doctor)}</td>
-        <td><button class="ghost sm" data-renew-pid="${esc(p.pid)}" data-n="${v.n}">${done ? "↩ لسه متجددش" : "✓ اتجدد"}</button>
+        <td>${esc(p.diagnosis) || "—"}</td><td><span class="pill ${done ? "" : near ? "warn" : "bad"}">${v.n}</span> <small class="muted">${near ? "الجاية آخر جلسة" : "آخر جلسة"}</small></td><td>${esc(v.doctor)}</td>
+        <td><button class="ghost sm" data-renew-pid="${esc(p.pid)}" data-n="${key}">${done ? "↩ لسه متجددش" : "✓ اتجدد"}</button>
             <button class="ghost sm" data-open="${esc(p.pid)}">تفاصيل</button></td></tr>`).join("")}</tbody></table>
       ${!rows.length ? `<div class="empty"><h2>${reg.rFilter === "todo" ? "مفيش حالات محتاجة تجديد دلوقتي ✓" : "مفيش"}</h2></div>` : ""}</div>`;
   bindRegBar(el);
@@ -1357,6 +1376,172 @@ function renderRenewals() {
     try { await state.store.savePatient(pid, { renewed }); toast(renewed[n] ? `${p.name}: اتجدد ✓` : `${p.name}: رجع لـ «محتاج تجديد»`); }
     catch (e) { console.error(e); toast("محصلش حفظ — جرّب تاني"); }
   });
+}
+
+/* ---- absences: who missed sessions, in a period, how many times, in a row ---- */
+const abs = { from: "", to: "", min: 2, mode: "times", red: true, ns: true };
+const ABS_MODES = { times: "مرات الغياب", streak: "ورا بعض", days: "أيام مختلفة" };
+function absenceRows() {
+  const { list } = buildReg();
+  const isAbs = v => (abs.red && v.status === "cancel") || (abs.ns && v.status === "noshow");
+  const out = [];
+  for (const p of list) {
+    const vs = p.visits.filter(v => !v.skipped && v.date >= abs.from && v.date <= abs.to);
+    if (!vs.length) continue;
+    let streak = 0, best = 0;
+    const missed = [];
+    for (const v of vs) {
+      if (isAbs(v)) { missed.push(v); streak++; best = Math.max(best, streak); }
+      else if (v.status === "came" || (v.status === "booked" && v.date < cairoNow().date)) streak = 0;   // came (or not marked = came by the sheet)
+    }
+    if (!missed.length) continue;
+    const days = new Set(missed.map(v => v.date)).size;
+    const val = abs.mode === "streak" ? best : abs.mode === "days" ? days : missed.length;
+    if (val < abs.min) continue;
+    const came = vs.filter(v => v.counted).length;
+    out.push({ p, missed, times: missed.length, best, days, val, came, booked: vs.length, last: missed[missed.length - 1],
+      lastCame: [...vs].reverse().find(v => v.status === "came") });
+  }
+  return out.sort((a, b) => b.val - a.val || b.last.date.localeCompare(a.last.date));
+}
+function renderAbsence() {
+  const el = $("#view-absence");
+  if (!state.admin) return adminOnly(el);
+  if (!reg.loaded) return regLoading(el);
+  const t = cairoNow().date;
+  abs.from ||= regFrom() > monthStart(t) ? regFrom() : monthStart(t); abs.to ||= t;
+  const rows = absenceRows();
+  el.innerHTML = `
+    <div class="card filters"><div class="filter-row">
+      <label class="field">من <input type="date" id="absFrom" value="${abs.from}"></label>
+      <label class="field">لحد <input type="date" id="absTo" value="${abs.to}"></label>
+      <div class="chips">${[["m", "الشهر ده"], ["w", "آخر أسبوعين"], ["r", "من أول السجل"]].map(([k, l]) => `<button class="chip" data-ap="${k}">${l}</button>`).join("")}</div>
+    </div><div class="filter-row">
+      <label class="field">اعرض اللي غاب <select id="absMin">${[1, 2, 3, 4, 5, 6].map(n => `<option ${abs.min === n ? "selected" : ""}>${n}</option>`).join("")}</select> أو أكتر</label>
+      <div class="chips">${Object.entries(ABS_MODES).map(([k, l]) => `<button class="chip ${abs.mode === k ? "on" : ""}" data-am="${k}">${l}</button>`).join("")}</div>
+      <label class="chk"><input type="checkbox" id="absRed" ${abs.red ? "checked" : ""}> كنسل (أحمر في الشيت)</label>
+      <label class="chk"><input type="checkbox" id="absNs" ${abs.ns ? "checked" : ""}> ✗ محضرش (من الدكتور)</label>
+      <button class="ghost" id="absXlsx" style="margin-inline-start:auto">⬇ Excel</button>
+    </div><p class="hint">Outpatient بس. «ورا بعض» = غاب كذا مرة متتالية من غير ما ييجي بينهم. الجلسة اللي متعلّمش عليها ومش حمرا بتتحسب إنه جه (زي الشيت).</p></div>
+    <div class="kpis reg-kpis">
+      <div class="card kpi bad"><div class="k">مرضى غابوا ${abs.min}+ (${ABS_MODES[abs.mode]})</div><div class="v">${fmtN(rows.length)}</div></div>
+      <div class="card kpi"><div class="k">غابوا ${abs.min}+ ورا بعض</div><div class="v">${fmtN(rows.filter(r => r.best >= Math.max(2, abs.min)).length)}</div></div>
+      <div class="card kpi"><div class="k">إجمالي مرات الغياب هنا</div><div class="v">${fmtN(rows.reduce((a, r) => a + r.times, 0))}</div></div>
+    </div>
+    <div class="card table-card"><table class="tbl reg-tbl">
+      <thead><tr><th class="nm">المريض</th><th>التليفون</th><th>التشخيص</th><th>غاب</th><th>ورا بعض</th><th>أيام</th><th>جه</th><th>نسبة الحضور</th><th>آخر غياب</th><th>آخر مرة جه</th><th>الدكتور</th><th></th></tr></thead>
+      <tbody>${rows.slice(0, 400).map(r => `<tr>
+        <td class="nm"><b>${esc(r.p.name)}</b></td><td dir="ltr">${esc(r.p.phone) || "—"}</td><td>${esc(r.p.diagnosis) || "—"}</td>
+        <td><span class="pill ${r.times >= 3 ? "bad" : "warn"}">${r.times}</span></td><td>${r.best >= 2 ? `<b style="color:var(--bad)">${r.best}</b>` : r.best}</td><td>${r.days}</td>
+        <td>${r.came} / ${r.booked}</td><td>${fmtP(r.came / Math.max(1, r.booked))}</td>
+        <td title="${r.missed.map(v => shortDate(v.date)).join("، ")}">${shortDate(r.last.date)}</td><td>${r.lastCame ? shortDate(r.lastCame.date) : "—"}</td>
+        <td>${esc(r.last.doctor)}</td><td><button class="ghost sm" data-open="${esc(r.p.pid)}">تفاصيل</button></td></tr>`).join("")}</tbody></table>
+      ${!rows.length ? `<div class="empty"><h2>مفيش حد غاب ${abs.min} أو أكتر في الفترة دي ✓</h2></div>` : ""}</div>`;
+  const re = () => renderAbsence();
+  el.querySelector("#absFrom").onchange = e => { abs.from = e.target.value; re(); };
+  el.querySelector("#absTo").onchange = e => { abs.to = e.target.value; re(); };
+  el.querySelector("#absMin").onchange = e => { abs.min = +e.target.value; re(); };
+  el.querySelector("#absRed").onchange = e => { abs.red = e.target.checked; re(); };
+  el.querySelector("#absNs").onchange = e => { abs.ns = e.target.checked; re(); };
+  el.querySelectorAll("[data-am]").forEach(b => b.onclick = () => { abs.mode = b.dataset.am; re(); });
+  el.querySelectorAll("[data-ap]").forEach(b => b.onclick = () => {
+    const k = b.dataset.ap;
+    abs.to = t; abs.from = k === "m" ? monthStart(t) : k === "w" ? addDays(t, -13) : regFrom();
+    if (abs.from < regFrom()) abs.from = regFrom();
+    re();
+  });
+  el.querySelectorAll("[data-open]").forEach(b => b.onclick = () => editPatient(b.dataset.open));
+  el.querySelector("#absXlsx").onclick = () => saveXlsx(`absences_${abs.from}_${abs.to}.xlsx`, { Absences: [
+    ["Patient", "Phone", "Diagnosis", "Absences", "Most in a row", "Days absent", "Attended", "Booked", "Attendance rate", "Absent on", "Last attended", "Doctor"],
+    ...rows.map(r => [r.p.name, r.p.phone, r.p.diagnosis, r.times, r.best, r.days, r.came, r.booked, fmtP(r.came / Math.max(1, r.booked)),
+      r.missed.map(v => v.date).join(", "), r.lastCame?.date || "", r.last.doctor])] }).catch(() => toast("محصلش تحميل الملف"));
+}
+
+/* ---- charts: the week day by day, new patients a month, top diagnoses ---- */
+const wkc = { weeks: 4, metric: "sessions", dept: "", charts: [] };
+const WK_METRICS = { sessions: "الجلسات", cases: "الحالات", noShow: "الكنسل / محضرش", doctors: "عدد الدكاترة" };
+const weekOf = iso => addDays(iso, -((new Date(iso + "T12:00:00").getDay() + 1) % 7));   // the week starts on Saturday
+function renderCharts() {
+  wkc.charts.forEach(c => c.destroy()); wkc.charts = [];
+  const el = $("#view-charts");
+  if (!state.admin) return adminOnly(el);
+  const t = cairoNow().date, w0 = weekOf(t);
+  const weeks = Array.from({ length: wkc.weeks }, (_, i) => addDays(w0, -7 * (wkc.weeks - 1 - i)));
+  const keep = state.source; state.source = "sheet";
+  let rows = rowsIn({ from: weeks[0], to: t }); state.source = keep;
+  const depts = [...new Set(rows.map(r => r.dept))].sort();
+  if (!wkc.dept) wkc.dept = depts.find(isOutDept) || "all";
+  if (wkc.dept !== "all") rows = rows.filter(r => r.dept === wkc.dept);
+  const byDay = new Map();
+  for (const r of rows) {
+    const x = byDay.get(r.date) || { sessions: 0, cases: 0, noShow: 0, ids: new Set() };
+    x.sessions += r.sessions; x.cases += r.cases; x.noShow += r.noShow;
+    if (r.sessions + r.noShow > 0) x.ids.add(r.id);
+    byDay.set(r.date, x);
+  }
+  const val = (d, m = wkc.metric) => { const x = byDay.get(d); return !x ? null : m === "doctors" ? x.ids.size : x[m]; };
+  const dayOf = (w, i) => addDays(w, i);
+  // averages per weekday over the weeks shown
+  const avg = WEEK.map((_, i) => { const v = weeks.map(w => val(dayOf(w, i))).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0; });
+  const top = avg.indexOf(Math.max(...avg)), low = avg.indexOf(Math.min(...avg.filter(x => x > 0)));
+  // new patients a month (first visit, not counted before the site) and diagnoses, from the register
+  const R = reg.loaded ? buildReg() : null;
+  const months = {}, diag = {};
+  if (R) for (const p of R.list) {
+    if (p.first && !p.before) months[p.first.date.slice(0, 7)] = (months[p.first.date.slice(0, 7)] || 0) + 1;
+    const dg = p.diagnosis.trim(); if (dg) { const k = dg.toLowerCase(); diag[k] = diag[k] || { n: 0, label: dg }; diag[k].n++; }
+  }
+  const mKeys = Object.keys(months).sort(), dTop = Object.values(diag).sort((a, b) => b.n - a.n).slice(0, 12);
+  el.innerHTML = `
+    <div class="card filters"><div class="filter-row">
+      <label class="field">القسم <select id="wkDept"><option value="all">كل الأقسام</option>${depts.map(d => `<option ${wkc.dept === d ? "selected" : ""}>${esc(d)}</option>`).join("")}</select></label>
+      <label class="field">آخر <select id="wkN">${[2, 4, 6, 8, 12].map(n => `<option ${wkc.weeks === n ? "selected" : ""}>${n}</option>`).join("")}</select> أسابيع</label>
+      <div class="chips">${Object.entries(WK_METRICS).map(([k, l]) => `<button class="chip ${wkc.metric === k ? "on" : ""}" data-wm="${k}">${l}</button>`).join("")}</div>
+    </div><p class="hint">حسب الجدول (الأحمر = كنسل). اليوم بيدخل هنا بعد قراية 9 بالليل.</p></div>
+    <div class="kpis reg-kpis">
+      <div class="card kpi"><div class="k">أكتر يوم (${WK_METRICS[wkc.metric]})</div><div class="v">${avg[top] ? WEEK[top] : "—"}</div><div class="s">متوسط ${fmtN(avg[top] || 0)} في اليوم</div></div>
+      <div class="card kpi"><div class="k">أقل يوم</div><div class="v">${low >= 0 && avg[low] ? WEEK[low] : "—"}</div><div class="s">متوسط ${fmtN(avg[low] || 0)} في اليوم</div></div>
+      <div class="card kpi"><div class="k">مرضى جداد الشهر ده</div><div class="v">${R ? fmtN(months[t.slice(0, 7)] || 0) : "…"}</div><div class="s">أول زيارة ليهم في السجل (Outpatient)</div></div>
+    </div>
+    <section class="card block"><h3>كل يوم في الأسبوع — ${WK_METRICS[wkc.metric]}</h3><p class="hint">كل لون أسبوع. الأسبوع بيبدأ السبت.</p><div class="chart-box"><canvas id="wkDays"></canvas></div></section>
+    <section class="card block"><h3>الأسابيع جنب بعض</h3><div class="chart-box"><canvas id="wkTot"></canvas></div>
+      <table class="tbl reg-tbl" style="margin-top:10px"><thead><tr><th>الأسبوع</th>${Object.values(WK_METRICS).map(l => `<th>${l}</th>`).join("")}<th>نسبة الكنسل</th></tr></thead><tbody>
+      ${weeks.map(w => { const s = m => Array.from({ length: 7 }, (_, i) => val(dayOf(w, i), m) || 0); const sum = m => s(m).reduce((a, b) => a + b, 0);
+        const docs = new Set(Array.from({ length: 7 }, (_, i) => [...(byDay.get(dayOf(w, i))?.ids || [])]).flat()).size;
+        return `<tr><td><span dir="ltr">${shortDate(w)} – ${shortDate(addDays(w, 6))}</span></td><td>${fmtN(sum("sessions"))}</td><td>${fmtN(sum("cases"))}</td><td>${fmtN(sum("noShow"))}</td><td>${docs}</td><td>${fmtP(sum("noShow") / Math.max(1, sum("cases") + sum("noShow")))}</td></tr>`; }).join("")}
+      </tbody></table></section>
+    <div class="two-col">
+      <section class="card block"><h3>المرضى الجداد كل شهر</h3><p class="hint">Outpatient · ${shortDate(regFrom())} أول شهر في السجل فأغلب مرضاه هيبانوا جداد.</p>
+        ${R ? (mKeys.length ? `<div class="chart-box sm"><canvas id="wkNew"></canvas></div>` : "<p>لسه مفيش</p>") : `<p class="muted">بيحمّل السجل…</p>`}</section>
+      <section class="card block"><h3>أكتر التشخيصات</h3>
+        ${R ? (dTop.length ? `<div class="chart-box sm"><canvas id="wkDiag"></canvas></div>` : `<p class="muted">لسه مفيش تشخيصات مكتوبة. اكتب التشخيص من تاب الحالات («تفاصيل / تعديل») وهيظهر هنا.</p>`) : `<p class="muted">بيحمّل السجل…</p>`}</section>
+    </div>`;
+  el.querySelector("#wkDept").onchange = e => { wkc.dept = e.target.value; renderCharts(); };
+  el.querySelector("#wkN").onchange = e => { wkc.weeks = +e.target.value; renderCharts(); };
+  el.querySelectorAll("[data-wm]").forEach(b => b.onclick = () => { wkc.metric = b.dataset.wm; renderCharts(); });
+  if (!reg.loaded) loadReg();
+  if (!window.Chart) return;
+  const C = window.Chart, grid = cssVar("--line");
+  C.defaults.font.family = "IBM Plex Sans Arabic, system-ui, sans-serif"; C.defaults.color = cssVar("--text-2");
+  const pal = ["#c9d6ea", "#9db5d9", "#6e93c6", "#3d6fb0", "#1d4f91", "#163c6e", "#2f9e44", "#eda100", "#e87ba4", "#6250d6", "#e34948", "#008300"];
+  const base = { maintainAspectRatio: false, animation: { duration: 250 }, plugins: { legend: { labels: { usePointStyle: true, boxWidth: 8 } }, tooltip: { rtl: true, intersect: false, mode: "index" } } };
+  const bar = { borderRadius: 4, borderSkipped: "start", maxBarThickness: 26 };
+  const axes = { x: { grid: { display: false } }, y: { grid: { color: grid }, ticks: { precision: 0 }, beginAtZero: true } };
+  const wl = w => `أسبوع ${shortDate(w)}`;
+  const shade = i => pal[Math.max(0, 5 - (weeks.length - 1 - i))] || pal[0];          // older weeks lighter, this week navy
+  wkc.charts.push(new C($("#wkDays"), { type: "bar", data: { labels: WEEK,
+    datasets: weeks.map((w, i) => ({ label: wl(w), data: WEEK.map((_, j) => val(dayOf(w, j)) ?? 0), backgroundColor: shade(i), ...bar })) },
+    options: { ...base, scales: axes } }));
+  const tot = m => weeks.map(w => Array.from({ length: 7 }, (_, i) => val(dayOf(w, i), m) || 0).reduce((a, b) => a + b, 0));
+  wkc.charts.push(new C($("#wkTot"), { type: "bar", data: { labels: weeks.map(wl), datasets: [
+    { label: "الحالات", data: tot("cases"), backgroundColor: cssVar("--good"), ...bar, stack: "s" },
+    { label: "كنسل / محضرش", data: tot("noShow"), backgroundColor: cssVar("--bad"), ...bar, stack: "s" }] },
+    options: { ...base, scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, grid: { color: grid }, ticks: { precision: 0 } } } } }));
+  if ($("#wkNew")) wkc.charts.push(new C($("#wkNew"), { type: "bar", data: { labels: mKeys.map(m => arDate(m + "-01", { month: "long", year: "numeric" })),
+    datasets: [{ label: "مرضى جداد", data: mKeys.map(m => months[m]), backgroundColor: cssVar("--brand"), ...bar }] }, options: { ...base, scales: axes } }));
+  if ($("#wkDiag")) wkc.charts.push(new C($("#wkDiag"), { type: "bar", data: { labels: dTop.map(d => d.label),
+    datasets: [{ label: "مرضى", data: dTop.map(d => d.n), backgroundColor: "#6e93c6", ...bar }] },
+    options: { ...base, indexAxis: "y", scales: { x: { grid: { color: grid }, ticks: { precision: 0 } }, y: { grid: { display: false } } } } }));
 }
 
 /* ---- extract data: one Excel file per subject ---- */
