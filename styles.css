@@ -423,3 +423,10 @@ tr.off td { opacity: .55; }
 .two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; }
 .two-col .block { margin-bottom: 0; }
 .chart-box.sm { height: 280px; }
+
+.day-sess { display: grid; gap: 3px; white-space: normal; }
+.day-sess .ds { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 3px 6px; border-radius: 6px; background: var(--surface-2); }
+.day-sess .ds.off { opacity: .6; }
+.day-sess .ds .chk { margin-inline-start: auto; text-decoration: none; }
+.day-sess .det { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.day-sess .st.came { color: var(--good); font-weight: 600; } .day-sess .st.noshow, .day-sess .st.cancel { color: var(--bad); font-weight: 600; }

@@ -1,5 +1,5 @@
-import { createStore } from "./store.js?v=37";
-import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=37";
+import { createStore } from "./store.js?v=38";
+import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=38";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -1197,12 +1197,13 @@ function buildReg() {
   const list = Object.values(pats).map(p => {
     const e = P[p.pid] || {};
     const before = +e.before || 0, skip = e.skip || {};
-    let n = before;
+    let n = before, lastDay = "";
     for (const v of p.visits) {
       v.status = visitStatus(v.s);
       v.skipped = !!skip[v.vk];
       v.counted = !v.skipped && v.status !== "cancel" && v.status !== "noshow";
-      v.n = v.counted ? ++n : null;
+      if (v.counted && v.date !== lastDay) { n++; lastDay = v.date; v.firstOfDay = true; }   // a 2nd session that day = same visit
+      v.n = v.counted ? n : null;
       v.pid = p.pid;
     }
     const name = e.name || Object.entries(p.names).sort((a, b) => b[1] - a[1])[0]?.[0] || p.pid.replace(/^[pn]_?/, "");
@@ -1231,7 +1232,9 @@ const regBar = extra => `<div class="card filters reg-bar">
 const bindRegBar = el => { el.querySelector("#regReload")?.addEventListener("click", () => loadReg(true)); };
 const nextRenew = n => (Math.floor(n / RENEW_EVERY) + 1) * RENEW_EVERY;
 const isRenewN = n => n && n % RENEW_EVERY === 0;
-const isNearN = n => n && n % RENEW_EVERY === RENEW_EVERY - 1;
+const LEFT_ALERT = 2;                                    // red when 2 or 1 visits are left
+const isNearN = n => n && n % RENEW_EVERY >= RENEW_EVERY - LEFT_ALERT;
+const leftOf = n => nextRenew(n) - n;
 // the session number + alert colour on a card of the schedule (admin, Outpatient, once the register is loaded)
 function regBadge(date, id) {
   if (!state.admin || !reg.loaded) return "";
@@ -1239,9 +1242,9 @@ function regBadge(date, id) {
   R.byVk ||= Object.fromEntries(R.visits.map(v => [v.vk, v]));
   const v = R.byVk[date + "_" + id];
   if (!v || !v.n) return "";
-  const done = R.byPid[v.pid]?.renewed[isNearN(v.n) ? v.n + 1 : v.n];
-  const cls = isRenewN(v.n) && !done ? "red" : isNearN(v.n) && !done ? "orange" : "";
-  return `<span class="rn ${cls}" title="${isRenewN(v.n) ? "آخر جلسة في الموافقة — محتاج تجديد" : isNearN(v.n) ? "الجلسة الجاية آخر جلسة في الموافقة" : "رقم الجلسة"}">#${v.n}</span>`;
+  const done = R.byPid[v.pid]?.renewed[isNearN(v.n) ? nextRenew(v.n) : v.n];
+  const cls = (isRenewN(v.n) || isNearN(v.n)) && !done ? "red" : "";
+  return `<span class="rn ${cls}" title="${isRenewN(v.n) ? "آخر زيارة في الموافقة — محتاج تجديد" : isNearN(v.n) ? `فاضل ${leftOf(v.n)} زيارة على التجديد` : "رقم الزيارة"}">#${v.n}</span>`;
 }
 
 function renderPatients() {
@@ -1263,18 +1266,18 @@ function renderPatients() {
       </select></label>`)}
     <div class="kpis reg-kpis">
       <div class="card kpi"><div class="k">الحالات</div><div class="v">${fmtN(list.length)}</div><div class="s">${fmtN(noPhone)} من غير تليفون (متعرّفين بالاسم)</div></div>
-      <div class="card kpi"><div class="k">الجلسات المتحسوبة</div><div class="v">${fmtN(list.reduce((a, p) => a + p.total - p.before, 0))}</div><div class="s">من ${fmtN(buildReg().visits.length)} حجز</div></div>
-      <div class="card kpi"><div class="k">محتاجين تجديد</div><div class="v">${fmtN(regRenewals().filter(r => !r.done).length)}</div><div class="s">وصلوا ${RENEW_EVERY} / ${RENEW_EVERY * 2} / ${RENEW_EVERY * 3}… ولسه متعلّمش إنهم اتجددوا</div></div>
+      <div class="card kpi"><div class="k">الزيارات المتحسوبة</div><div class="v">${fmtN(list.reduce((a, p) => a + p.total - p.before, 0))}</div><div class="s">من ${fmtN(buildReg().visits.length)} حجز · كذا جلسة في نفس اليوم = زيارة واحدة</div></div>
+      <div class="card kpi"><div class="k">محتاجين تجديد</div><div class="v">${fmtN(regRenewals().filter(r => !r.done).length)}</div><div class="s">فاضلهم زيارتين أو أقل على ${RENEW_EVERY} / ${RENEW_EVERY * 2} / ${RENEW_EVERY * 3}… ولسه متعلّمش إنهم اتجددوا</div></div>
     </div>
     <div class="card table-card"><table class="tbl reg-tbl">
-      <thead><tr><th class="nm">المريض</th><th>التليفون</th><th>التشخيص</th><th>رقم الجلسة</th><th>التجديد الجاي</th><th>آخر زيارة</th><th>الدكتور</th><th></th></tr></thead>
+      <thead><tr><th class="nm">المريض</th><th>التليفون</th><th>التشخيص</th><th>رقم الزيارة</th><th>التجديد الجاي</th><th>آخر زيارة</th><th>الدكتور</th><th></th></tr></thead>
       <tbody>${shown.map(p => `<tr data-pid="${esc(p.pid)}">
         <td class="nm"><b>${esc(p.name)}</b>${p.merged.length ? ` <small class="subtag">مدموج ${p.merged.length + 1}</small>` : ""}</td>
         <td dir="ltr">${esc(p.phone) || '<span class="muted">—</span>'}</td>
         <td>${esc(p.diagnosis) || '<span class="muted">—</span>'}</td>
         <td><b>${p.total}</b>${p.before ? ` <small class="muted">(${p.before} قبل)</small>` : ""}</td>
-        <td>${isRenewN(p.total) && !p.renewed[p.total] ? `<span class="pill bad">جلسة ${p.total} — محتاج تجديد</span>`
-          : isNearN(p.total) && !p.renewed[p.total + 1] ? `<span class="pill warn">جلسة ${p.total} — الجاية آخر جلسة</span>` : `بعد ${nextRenew(p.total) - p.total}`}</td>
+        <td>${isRenewN(p.total) && !p.renewed[p.total] ? `<span class="pill bad">زيارة ${p.total} — محتاج تجديد</span>`
+          : isNearN(p.total) && !p.renewed[nextRenew(p.total)] ? `<span class="pill bad">فاضل ${leftOf(p.total)}</span>` : `فاضل ${leftOf(p.total)}`}</td>
         <td>${p.last ? shortDate(p.last.date) : "—"}</td><td>${esc(p.last?.doctor || "")}</td>
         <td><button class="ghost sm" data-open="${esc(p.pid)}">تفاصيل / تعديل</button></td></tr>`).join("")}</tbody></table>
       ${rows.length > shown.length ? `<p class="muted" style="padding:8px 12px">باين أول ${shown.length} من ${rows.length} — دوّر عشان تلاقي الباقي.</p>` : ""}
@@ -1291,36 +1294,40 @@ async function editPatient(pid) {
   const p = byPid[pid];
   if (!p) return;
   const e = reg.patients[pid] || {};
-  const vrows = p.visits.map(v => `<tr class="${v.counted ? "" : "off"}">
-      <td>${shortDate(v.date)}</td><td dir="ltr">${fmtTime(toMin(v.start))}</td><td>${esc(v.doctor)}</td>
-      <td dir="ltr" class="det">${esc(v.s.details || "")}</td><td>${STATUS_AR[v.status]}</td>
-      <td><b>${v.n ?? "—"}</b>${isRenewN(v.n) ? " 🔁" : ""}</td>
-      <td><label class="chk"><input type="checkbox" data-skip="${esc(v.vk)}" ${v.skipped ? "checked" : ""}> متتحسبش</label></td></tr>`).join("");
+  // one row per day: the visit number once, and everything done that day side by side inside it
+  const byDay = [...groupBy(p.visits, v => v.date)];
+  const vrows = byDay.map(([date, vs]) => {
+    const n = vs.find(v => v.n)?.n, near = isNearN(n), last = isRenewN(n);
+    return `<tr class="${n ? "" : "off"}">
+      <td><b>${arDate(date, { weekday: "short", day: "numeric", month: "short" })}</b></td>
+      <td>${n ? `<span class="pill ${(near || last) && !p.renewed[last ? n : nextRenew(n)] ? "bad" : ""}">${n}</span>` : "—"}${last ? " 🔁" : near ? ` <small class="muted">فاضل ${leftOf(n)}</small>` : ""}</td>
+      <td><div class="day-sess">${vs.map(v => `<div class="ds ${v.counted ? "" : "off"}">
+        <span dir="ltr">${fmtTime(toMin(v.start))}</span> · <b>${esc(v.doctor)}</b> · <span dir="ltr" class="det">${esc(v.s.details || "—")}</span>
+        · <span class="st ${v.status}">${STATUS_AR[v.status]}</span></div>`).join("")}</div></td></tr>`;
+  }).join("");
   const renewRows = [];
   for (let n = RENEW_EVERY; n <= Math.max(p.total, RENEW_EVERY); n += RENEW_EVERY)
-    renewRows.push(`<label class="chk" style="margin-inline-end:14px"><input type="checkbox" data-renew="${n}" ${p.renewed[n] ? "checked" : ""}> اتجدد بعد جلسة ${n}</label>`);
+    renewRows.push(`<label class="chk" style="margin-inline-end:14px"><input type="checkbox" data-renew="${n}" ${p.renewed[n] ? "checked" : ""}> اتجدد بعد زيارة ${n}</label>`);
   const d = await modal(`🧑‍⚕️ ${p.name}`,
     `<div class="reg-form">
        <label>الاسم<input id="pName" value="${esc(e.name || p.name)}"></label>
        <label>التليفون<input id="pPhone" dir="ltr" inputmode="tel" value="${esc(e.phone || p.phone)}"></label>
        <label class="wide">التشخيص<input id="pDiag" value="${esc(e.diagnosis || "")}" placeholder="مثلاً: Lt knee OA / CVA Rt hemiplegia"></label>
-       <label>جلسات قبل ${shortDate(regFrom())}<input id="pBefore" type="number" min="0" value="${p.before || 0}"></label>
+       <label>زيارات قبل ${shortDate(regFrom())}<input id="pBefore" type="number" min="0" value="${p.before || 0}"></label>
        <label>ادمجه مع (تليفون أو اسم المريض التاني)<input id="pMerge" placeholder="لو نفس المريض متسجّل مرتين"></label>
        <label class="wide">ملاحظة<input id="pNote" value="${esc(e.note || "")}"></label>
      </div>
-     <p style="margin:8px 0 4px"><b>رقم الجلسة دلوقتي: ${p.total}</b> · التجديد الجاي بعد ${nextRenew(p.total) - p.total} جلسة</p>
+     <p style="margin:8px 0 4px"><b>رقم الزيارة دلوقتي: ${p.total}</b> · فاضل ${leftOf(p.total)} زيارة على التجديد <small class="muted">(كذا جلسة في نفس اليوم = زيارة واحدة)</small></p>
      <div style="margin:4px 0 8px">${renewRows.join("")}</div>
-     <div class="reg-visits"><table class="tbl"><thead><tr><th>اليوم</th><th>الساعة</th><th>الدكتور</th><th>العلاج</th><th>الحالة</th><th>رقم</th><th></th></tr></thead><tbody>${vrows || '<tr><td colspan="7">مفيش زيارات</td></tr>'}</tbody></table></div>
-     <p class="muted" style="font-size:12px;margin-top:6px">الأحمر في الشيت أو ✗ من الدكتور مبيتحسبش. «متتحسبش» = الزيارة دي غلط ومش للمريض ده.</p>`,
+     <div class="reg-visits"><table class="tbl"><thead><tr><th>اليوم</th><th>الزيارة</th><th>اللي اتعمل في اليوم ده</th></tr></thead><tbody>${vrows || '<tr><td colspan="3">مفيش زيارات</td></tr>'}</tbody></table></div>`,
     { ok: "احفظ" });
   if (!d) return;
   const name = d.querySelector("#pName").value.trim(), phone = normPhone(d.querySelector("#pPhone").value);
-  const skip = {}, renewed = {};
-  d.querySelectorAll("[data-skip]").forEach(c => { if (c.checked) skip[c.dataset.skip] = true; });
+  const renewed = {};
   d.querySelectorAll("[data-renew]").forEach(c => { if (c.checked) renewed[c.dataset.renew] = p.renewed[c.dataset.renew] || cairoNow().date; });
   const patch = { name: name === p.name && !e.name ? "" : name, phone: phone === p.phone && !e.phone ? "" : phone,
     diagnosis: d.querySelector("#pDiag").value.trim(), note: d.querySelector("#pNote").value.trim(),
-    before: Math.max(0, parseInt(d.querySelector("#pBefore").value, 10) || 0), skip, renewed };
+    before: Math.max(0, parseInt(d.querySelector("#pBefore").value, 10) || 0), renewed };
   const mq = d.querySelector("#pMerge").value.trim();
   if (mq) {
     const mp = normPhone(mq), mk = nameKey(mq);
@@ -1342,10 +1349,16 @@ function normPhone(raw) {
 /* ---- renewals: the visit that uses up the approval (12, 24, 36...) ---- */
 function regRenewals() {
   const { visits, byPid } = buildReg();
-  return visits.filter(v => v.counted && (isRenewN(v.n) || isNearN(v.n))).map(v => {
-    const p = byPid[v.pid], key = isNearN(v.n) ? v.n + 1 : v.n;
-    return { v, p, key, near: isNearN(v.n), done: !!p.renewed[key] };
-  }).filter(r => !r.near || !r.p.visits.some(x => x.n === r.key))   // reached 12 -> only the red row stays.sort((a, b) => b.v.date.localeCompare(a.v.date) || a.v.start.localeCompare(b.v.start));
+  const best = new Map();
+  for (const v of visits) {
+    if (!v.counted || !v.firstOfDay || !(isRenewN(v.n) || isNearN(v.n))) continue;
+    const key = isRenewN(v.n) ? v.n : nextRenew(v.n), k = v.pid + "|" + key;
+    if (!best.has(k) || best.get(k).n < v.n) best.set(k, v);                    // only the latest stage stays
+  }
+  return [...best.values()].map(v => {
+    const p = byPid[v.pid], key = isRenewN(v.n) ? v.n : nextRenew(v.n);
+    return { v, p, key, near: !isRenewN(v.n), done: !!p.renewed[key] };
+  }).sort((a, b) => b.v.date.localeCompare(a.v.date) || a.v.start.localeCompare(b.v.start));
 }
 function renderRenewals() {
   const el = $("#view-renewals");
@@ -1356,13 +1369,13 @@ function renderRenewals() {
   el.innerHTML = `
     ${regBar(`<div class="chips">${[["todo", "محتاجين تجديد"], ["done", "اتجددوا"], ["all", "الكل"]].map(([k, l]) =>
       `<button class="chip ${reg.rFilter === k ? "on" : ""}" data-rf="${k}">${l} (${all.filter(r => k === "all" || (k === "done") === r.done).length})</button>`).join("")}</div>`)}
-    <p class="muted" style="margin:0 4px 10px"><span class="pill warn">11</span> الجلسة الجاية آخر جلسة (جهّز التجديد) · <span class="pill bad">12</span> آخر جلسة في الموافقة (24، 36… كمان). علّم «اتجدد» لما الموافقة الجديدة تيجي.</p>
+    <p class="muted" style="margin:0 4px 10px">الموافقة = ${RENEW_EVERY} زيارة، وكذا جلسة في نفس اليوم = زيارة واحدة. <span class="pill bad">10 · 11</span> فاضل زيارتين أو واحدة (جهّز التجديد) · <span class="pill bad">12</span> آخر زيارة (24، 36… كمان). علّم «اتجدد» لما الموافقة الجديدة تيجي.</p>
     <div class="card table-card"><table class="tbl reg-tbl">
       <thead><tr><th>اليوم</th><th>الساعة</th><th class="nm">المريض</th><th>التليفون</th><th>التشخيص</th><th>الجلسة</th><th>الدكتور</th><th></th></tr></thead>
       <tbody>${rows.map(({ v, p, done, near, key }) => `<tr class="${v.date === t ? "today" : ""} ${done ? "off" : ""}">
         <td>${v.date === t ? "<b>النهارده</b>" : arDate(v.date, { weekday: "short", day: "numeric", month: "short" })}</td>
         <td dir="ltr">${fmtTime(toMin(v.start))}</td><td class="nm"><b>${esc(p.name)}</b></td><td dir="ltr">${esc(p.phone) || "—"}</td>
-        <td>${esc(p.diagnosis) || "—"}</td><td><span class="pill ${done ? "" : near ? "warn" : "bad"}">${v.n}</span> <small class="muted">${near ? "الجاية آخر جلسة" : "آخر جلسة"}</small></td><td>${esc(v.doctor)}</td>
+        <td>${esc(p.diagnosis) || "—"}</td><td><span class="pill ${done ? "" : "bad"}">${v.n}</span> <small class="muted">${near ? `فاضل ${leftOf(v.n)}` : "آخر زيارة"}</small></td><td>${esc(v.doctor)}</td>
         <td><button class="ghost sm" data-renew-pid="${esc(p.pid)}" data-n="${key}">${done ? "↩ لسه متجددش" : "✓ اتجدد"}</button>
             <button class="ghost sm" data-open="${esc(p.pid)}">تفاصيل</button></td></tr>`).join("")}</tbody></table>
       ${!rows.length ? `<div class="empty"><h2>${reg.rFilter === "todo" ? "مفيش حالات محتاجة تجديد دلوقتي ✓" : "مفيش"}</h2></div>` : ""}</div>`;
@@ -1565,25 +1578,25 @@ async function saveXlsx(file, sheets) {
 const exp = { from: "", to: "" };
 const inRange = d => d >= exp.from && d <= exp.to;
 const EXPORTS = {
-  patients: { label: "سجل الحالات", icon: "🧑‍⚕️", desc: "كل مريض: الاسم، التليفون، التشخيص، رقم الجلسة، أول وآخر زيارة، التجديد الجاي.", reg: true,
+  patients: { label: "سجل الحالات", icon: "🧑‍⚕️", desc: "كل مريض: الاسم، التليفون، التشخيص، رقم الزيارة، أول وآخر زيارة، فاضل كام على التجديد.", reg: true,
     run() {
       const { list } = buildReg();
       const rows = list.filter(p => p.visits.some(v => inRange(v.date)) || !p.visits.length).sort((a, b) => a.name.localeCompare(b.name, "ar"));
-      return { Patients: [["Patient", "Phone", "Diagnosis", "Sessions before the site", "Sessions counted", "Current session number", "Visits booked", "Cancelled / no-show", "First visit", "Last visit", "Last doctor", "Group", "Next renewal at", "Renewals done", "Note"],
+      return { Patients: [["Patient", "Phone", "Diagnosis", "Visits before the site", "Visits counted", "Current visit number", "Visits booked", "Cancelled / no-show", "First visit", "Last visit", "Last doctor", "Group", "Next renewal at", "Renewals done", "Note"],
         ...rows.map(p => [p.name, p.phone, p.diagnosis, p.before, p.total - p.before, p.total, p.visits.length, p.visits.filter(v => v.status === "cancel" || v.status === "noshow").length,
           p.first?.date || "", p.last?.date || "", p.last?.doctor || "", p.last?.sub || "", nextRenew(p.total), Object.keys(p.renewed).sort((a, b) => a - b).join(", "), p.note])] };
     } },
-  sessions: { label: "كل الجلسات بالأرقام", icon: "📋", desc: "كل حجز Outpatient: اليوم، الساعة، الدكتور، المريض، العلاج، حضر ولا لأ، ورقم الجلسة.", reg: true,
+  sessions: { label: "كل الجلسات بالأرقام", icon: "📋", desc: "كل حجز Outpatient: اليوم، الساعة، الدكتور، المريض، العلاج، حضر ولا لأ، ورقم الزيارة.", reg: true,
     run() {
       const { visits, byPid } = buildReg();
       const rows = visits.filter(v => inRange(v.date)).sort((a, b) => a.date.localeCompare(b.date) || a.doctor.localeCompare(b.doctor) || a.start.localeCompare(b.start));
-      return { Sessions: [["Date", "Time", "Doctor", "Group", "Patient", "Phone", "Diagnosis", "Treatment", "Minutes", "Units", "Status", "Sheet colour", "Session number"],
+      return { Sessions: [["Date", "Time", "Doctor", "Group", "Patient", "Phone", "Diagnosis", "Treatment", "Minutes", "Units", "Status", "Sheet colour", "Visit number"],
         ...rows.map(v => { const p = byPid[v.pid]; return [v.date, v.start, v.doctor, v.sub, p.name, p.phone, p.diagnosis, v.s.details || "", v.s.minutes || "", v.s.units || 1,
           v.skipped ? "left out" : { came: "Attended", noshow: "No-show", cancel: "Cancelled", booked: "Not marked" }[v.status], v.s.sheet || "", v.n ?? ""]; })] };
     } },
-  renewals: { label: "التجديدات", icon: "🔁", desc: "الحالات اللي وصلت 12 / 24 / 36 جلسة: اتجددت ولا لسه.", reg: true,
+  renewals: { label: "التجديدات", icon: "🔁", desc: "الحالات اللي قربت أو وصلت 12 / 24 / 36 زيارة: اتجددت ولا لسه.", reg: true,
     run() {
-      return { Renewals: [["Date", "Time", "Patient", "Phone", "Diagnosis", "Session number", "Doctor", "Renewed", "Renewed on"],
+      return { Renewals: [["Date", "Time", "Patient", "Phone", "Diagnosis", "Visit number", "Doctor", "Renewed", "Renewed on"],
         ...regRenewals().filter(r => inRange(r.v.date)).reverse().map(({ v, p, done }) => [v.date, v.start, p.name, p.phone, p.diagnosis, v.n, v.doctor, done ? "Yes" : "No", p.renewed[v.n] || ""])] };
     } },
   doctors: { label: "إحصائيات الدكاترة", icon: "👩‍⚕️", desc: "لكل دكتور: الأيام، الجلسات، الحالات، الكنسل، البنفسجي والأصفر — حسب الجدول وحسب الدكاترة.",
