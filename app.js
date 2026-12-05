@@ -1,5 +1,5 @@
-import { createStore } from "./store.js?v=38";
-import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=38";
+import { createStore } from "./store.js?v=39";
+import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=39";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -1134,13 +1134,13 @@ function renderAnalysis() {
     options: { ...base, indexAxis: "y", scales: { x: { grid: { color: grid }, ticks: { precision: 0 } }, y: { grid: { display: false } } } } }));
 }
 
-/* ---------------- PATIENTS REGISTER (admin only · Outpatient · counted from 1 Dec 2026) ---------------- */
+/* ---------------- PATIENTS REGISTER (admin only · Outpatient · counted from 1 Nov 2026) ---------------- */
 // Every Outpatient booking from REG_FROM is a visit. A patient is their phone number (kept apart from the public
 // days by the importer); a booking without a phone joins the patient who has the same name with a phone, else
 // it is the name alone. Every visit that took place counts 1 (red in the sheet or marked ✗ = didn't count).
 // The admin can rename, add the phone / diagnosis, add sessions done before the site, merge two records,
 // leave a visit out, and tick a renewal done. Visit 12, 24, 36... = the approval is used up -> Renewals.
-const REG_FROM = "2026-12-01";
+const REG_FROM = "2026-11-01";   // user: count from 1 Nov 2026 (Dec 5)
 const RENEW_EVERY = 12;
 const ADMIN_VIEWS = ["patients", "renewals", "absence", "charts", "export", "manage"];
 const reg = { loaded: false, loading: false, days: [], phones: {}, patients: {}, q: "", sort: "last", rFilter: "todo", rFrom: "", unsub: null, data: null };
