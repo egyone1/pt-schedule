@@ -430,3 +430,6 @@ tr.off td { opacity: .55; }
 .day-sess .ds .chk { margin-inline-start: auto; text-decoration: none; }
 .day-sess .det { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .day-sess .st.came { color: var(--good); font-weight: 600; } .day-sess .st.noshow, .day-sess .st.cancel { color: var(--bad); font-weight: 600; }
+.reg-visits tr.cyc-start td { border-top: 2px solid var(--brand); }
+.chk.start { color: var(--brand); font-weight: 600; }
+.reg-visits .chk:not(.start) { color: var(--text-3); font-size: 11.5px; }
