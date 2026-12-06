@@ -89,6 +89,16 @@ def span_of(ss):
     return max(0, max(b) - min(a)) if a and b else 0
 
 
+def name_key(n):
+    """a patient's name as one key - the same rule as nameKey in store.js"""
+    n = re.sub("[أإآ]", "ا", str(n or "")).replace("ة", "ه").replace("ى", "ي")
+    return re.sub(r"\s+", " ", re.sub(r"[\W\d_]+", " ", n)).strip().lower()
+
+
+def _names(ss):
+    return sorted({k for k in (name_key(s.get("patient")) for s in ss) if k})
+
+
 def summarize(day):
     out = {}
     for key, d in (day.get("doctors") or {}).items():
@@ -103,6 +113,8 @@ def summarize(day):
             "attended": sum(s.get("units", 1) for s in ss if s.get("status") == 1),
             "cases": sum(1 for s in ss if s.get("status") == 1),
             "noShow": sum(1 for s in ss if s.get("status") == 2),
+            "noShowSessions": sum(s.get("units", 1) for s in ss if s.get("status") == 2),
+            "noShowWho": _names(s for s in ss if s.get("status") == 2),
             "unmarked": sum(1 for s in ss if not s.get("status")),
             "treat": treat_totals(s for s in ss if s.get("status") == 1),
             # the same day as the booking sheet shows it: red = cancelled, anything else = came
@@ -110,6 +122,8 @@ def summarize(day):
                 "sessions": sum(s.get("units", 1) for s in ss if s.get("sheet") != "red"),
                 "cases": sum(1 for s in ss if s.get("sheet") != "red"),
                 "cancelled": sum(1 for s in ss if s.get("sheet") == "red"),
+                "cancelledSessions": sum(s.get("units", 1) for s in ss if s.get("sheet") == "red"),
+                "cancelledWho": _names(s for s in ss if s.get("sheet") == "red"),
                 "purple": sum(s.get("units", 1) for s in ss if s.get("sheet") == "purple"),   # sessions in purple cells
                 "yellow": sum(s.get("units", 1) for s in ss if s.get("sheet") == "yellow"),   # inpatient patients
                 "treat": treat_totals(s for s in ss if s.get("sheet") != "red"),

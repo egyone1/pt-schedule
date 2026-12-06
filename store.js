@@ -1,5 +1,5 @@
 // Data layer: Firebase (live) or localStorage (demo, when config.js has no apiKey).
-import { firebaseConfig } from "./config.js?v=43";
+import { firebaseConfig } from "./config.js?v=44";
 
 // Treatment codes the secretaries write in a booking ("mt+es+us", "mt*2", "hot mgt") -> one name each.
 // Keep in step with importer/codes.py (same list, same rules).
@@ -35,6 +35,12 @@ export function spanOf(ss) {
   return a.length && b.length ? Math.max(0, Math.max(...b) - Math.min(...a)) : 0;
 }
 
+// a patient's name as one key (spelling of alef / taa marbuta / yaa, numbers and signs ignored) - to count people once
+export const nameKey = n => String(n || "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي")
+  .replace(/[^\p{L}]+/gu, " ").trim().toLowerCase();
+const whoOf = ss => [...new Set(ss.map(s => nameKey(s.patient)).filter(Boolean))];
+const unitsOf = ss => ss.reduce((a, s) => a + (s.units || 1), 0);
+
 // Two views of one day: what the doctors marked, and what the booking sheet shows (red = cancelled).
 export function summarize(day) {
   const out = {};
@@ -51,12 +57,16 @@ export function summarize(day) {
       attended: came.reduce((a, s) => a + (s.units || 1), 0),
       cases: came.length,
       noShow: ss.filter(s => s.status === 2).length,
+      noShowSessions: unitsOf(ss.filter(s => s.status === 2)),
+      noShowWho: whoOf(ss.filter(s => s.status === 2)),
       unmarked: ss.filter(s => !s.status).length,
       treat: addTreat({}, came),
       sheet: {
         sessions: sheetCame.reduce((a, s) => a + (s.units || 1), 0),
         cases: sheetCame.length,
         cancelled: ss.filter(s => s.sheet === "red").length,
+        cancelledSessions: unitsOf(ss.filter(s => s.sheet === "red")),
+        cancelledWho: whoOf(ss.filter(s => s.sheet === "red")),
         purple: ss.filter(s => s.sheet === "purple").reduce((a, s) => a + (s.units || 1), 0),   // purple cells
         yellow: ss.filter(s => s.sheet === "yellow").reduce((a, s) => a + (s.units || 1), 0),   // inpatient patients
         treat: addTreat({}, sheetCame),

@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=43";
-import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=43";
+import { createStore, treatmentsOf } from "./store.js?v=44";
+import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=44";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -752,10 +752,12 @@ function rowsIn(range) {
       rows.push(state.source === "sheet" ? {
         date: s.date, id: idName(d.name), name: d.name, dept: deptOf(d), sub: isOutDept(deptOf(d)) ? subOf(d) : "",
         sessions: sh.sessions || 0, cases: sh.cases || 0, noShow: sh.cancelled || 0,
+        noShowSessions: sh.cancelledSessions ?? sh.cancelled ?? 0, noShowWho: sh.cancelledWho || null,
         booked: d.booked || 0, span: d.span || 0, unmarked: 0, treat: sh.treat || {}, purple: sh.purple || 0, yellow: sh.yellow || 0,
       } : {
         date: s.date, id: idName(d.name), name: d.name, dept: deptOf(d), sub: isOutDept(deptOf(d)) ? subOf(d) : "",
         sessions: d.attended || 0, cases: d.cases ?? d.attended ?? 0, noShow: d.noShow || 0,
+        noShowSessions: d.noShowSessions ?? d.noShow ?? 0, noShowWho: d.noShowWho || null,
         booked: d.booked || 0, span: d.span || 0, unmarked: d.unmarked || 0, treat: d.treat || {}, purple: sh.purple || 0, yellow: sh.yellow || 0,
       });
     }
@@ -763,22 +765,27 @@ function rowsIn(range) {
   return rows;
 }
 function agg(rows) {
-  const a = { sessions: 0, cases: 0, noShow: 0, booked: 0, unmarked: 0, purple: 0, yellow: 0, yellowOut: 0, shifts: 0, treat: {}, ids: new Set(), days: new Set() };
+  const a = { sessions: 0, cases: 0, noShow: 0, booked: 0, unmarked: 0, purple: 0, yellow: 0, yellowOut: 0, shifts: 0, noShowSessions: 0, treat: {}, ids: new Set(), days: new Set(), who: new Set() };
   for (const r of rows) {
     a.sessions += r.sessions; a.cases += r.cases; a.noShow += r.noShow; a.booked += r.booked; a.unmarked += r.unmarked;
     a.purple += r.purple || 0; a.yellow += r.yellow || 0;
     if (isOutDept(r.dept)) a.yellowOut += r.yellow || 0;      // inpatient patients seen by Outpatient doctors
     a.ids.add(r.id); a.days.add(r.date); a.shifts += shiftsOf(r);
+    a.noShowSessions += r.noShowSessions || 0;
+    // one patient a day (with one doctor or several); older days without names: each cancel = one patient
+    if (r.noShowWho) r.noShowWho.forEach(k => a.who.add(r.date + "|" + k)); else for (let i = 0; i < r.noShow; i++) a.who.add(r.date + "|" + r.id + "#" + i);
     for (const [t, n] of Object.entries(r.treat)) a.treat[t] = (a.treat[t] || 0) + n;
   }
   a.rate = a.cases + a.noShow ? a.noShow / (a.cases + a.noShow) : 0;
   a.treatTotal = Object.values(a.treat).reduce((x, y) => x + y, 0);
   a.treatTypes = Object.keys(a.treat).length;
   a.topTreat = Object.entries(a.treat).sort((x, y) => y[1] - x[1])[0]?.[0] || "—";
-  a.doctors = a.ids.size; a.nDays = a.days.size;
+  a.doctors = a.ids.size; a.nDays = a.days.size; a.noShowPeople = a.who.size;
   a.perDay = a.nDays ? valOf(a) / a.nDays : 0;
   return a;
 }
+// the cancel cell: patients, then the count we compare with the sheet, then the sessions lost
+const cancelCell = a => `<b>${fmtN(a.noShowPeople)}</b> مريض<br><small>${fmtN(a.noShow)} كنسل · ${fmtN(a.noShowSessions)} جلسة</small>`;
 function groupBy(rows, key) {
   const m = new Map();
   for (const r of rows) { const k = key(r); if (!m.has(k)) m.set(k, []); m.get(k).push(r); }
@@ -899,7 +906,8 @@ function renderStats() {
     <div class="kpis">
       <div class="card kpi"><div class="k">Sessions</div><div class="v">${fmtN(A.sessions)}</div><div class="s">${fmtN(A.sessions / Math.max(1, A.nDays))} في اليوم · ${A.nDays} يوم</div></div>
       <div class="card kpi"><div class="k">الحالات (المرضى اللي حضروا)</div><div class="v">${fmtN(A.cases)}</div><div class="s">${fmtN(A.sessions - A.cases)} جلسة زيادة (ex/balance/pb/wb/gait أو mt2)</div></div>
-      <div class="card kpi bad"><div class="k">${state.source === "sheet" ? "كنسل (أحمر في الجدول)" : "محضرش (كنسل)"}</div><div class="v">${fmtN(A.noShow)}</div><div class="s">${fmtP(A.rate)} من الحالات</div></div>
+      <div class="card kpi bad"><div class="k">${state.source === "sheet" ? "كنسل (أحمر في الجدول)" : "محضرش (كنسل)"}</div><div class="v">${fmtN(A.noShowPeople)} <small style="font-size:14px">مريض</small></div>
+        <div class="s"><b>${fmtN(A.noShow)}</b> ${state.source === "sheet" ? "كنسل" : "محضرش"} (اللي بنقارن بيه) · ${fmtP(A.rate)}<br><b>${fmtN(A.noShowSessions)}</b> جلسة اتلغت</div></div>
       <div class="card kpi"><div class="k">Service</div><div class="v">${fmtN(A.treatTotal)}</div><div class="s">${A.treatTypes} نوع · أكتر واحد ${esc(A.topTreat)}</div></div>
       <div class="card kpi purple"><div class="k">جلسات بنفسجي (في الجدول)</div><div class="v">${fmtN(A.purple)}</div><div class="s">${fmtP(A.purple / Math.max(1, A.sessions))} من الجلسات</div></div>
       <div class="card kpi yellow"><div class="k">Inpatient (أصفر + أزرق) جوه Outpatient</div><div class="v">${fmtN(A.yellowOut)}</div><div class="s">جلسات مرضى Inpatient مع دكاترة Outpatient · الأصفر كله ${fmtN(A.yellow)}</div></div>
@@ -913,9 +921,9 @@ function renderStats() {
       <div class="table-wrap"><table class="stats rep">
         <thead><tr><th class="nm">القسم</th><th>الشيفتات</th><th>Sessions</th><th>الحالات</th><th>محضرش</th><th>نسبة الكنسل</th><th>بنفسجي</th><th>Inpatient (أصفر + أزرق)</th><th>Service</th><th>أنواع الـ Service</th><th>أكتر Service</th><th>${M.many} / يوم</th></tr></thead>
         <tbody>${deptTable.map(({ k, label, a, isSub }) => `<tr class="click ${isSub ? "subrow" : ""} ${state.rep.dept === k ? "picked" : ""}" data-pick-dept="${esc(k)}">
-          <td class="nm">${isSub ? `<span class="subtag">${esc(label)}</span>` : deptCell(k)}</td><td>${fmtN(a.shifts)}</td><td><b>${fmtN(a.sessions)}</b></td><td>${fmtN(a.cases)}</td><td class="ns">${fmtN(a.noShow)}</td>
+          <td class="nm">${isSub ? `<span class="subtag">${esc(label)}</span>` : deptCell(k)}</td><td>${fmtN(a.shifts)}</td><td><b>${fmtN(a.sessions)}</b></td><td>${fmtN(a.cases)}</td><td class="ns">${cancelCell(a)}</td>
           <td>${fmtP(a.rate)}</td><td>${fmtN(a.purple)}</td><td>${fmtN(a.yellow)}</td><td>${fmtN(a.treatTotal)}</td><td>${a.treatTypes}</td><td>${esc(a.topTreat)}</td><td>${fmtN(a.perDay)}</td></tr>`).join("")}</tbody>
-        <tfoot><tr><td class="nm">كل الأقسام</td><td>${fmtN(allA.shifts)}</td><td>${fmtN(allA.sessions)}</td><td>${fmtN(allA.cases)}</td><td class="ns">${fmtN(allA.noShow)}</td>
+        <tfoot><tr><td class="nm">كل الأقسام</td><td>${fmtN(allA.shifts)}</td><td>${fmtN(allA.sessions)}</td><td>${fmtN(allA.cases)}</td><td class="ns">${cancelCell(allA)}</td>
           <td>${fmtP(allA.rate)}</td><td>${fmtN(allA.purple)}</td><td>${fmtN(allA.yellow)}</td><td>${fmtN(allA.treatTotal)}</td><td>${allA.treatTypes}</td><td>${esc(allA.topTreat)}</td><td>${fmtN(allA.perDay)}</td></tr></tfoot>
       </table></div>
     </section>
@@ -925,7 +933,7 @@ function renderStats() {
       <div class="table-wrap"><table class="stats rep">
         <thead><tr>${th("name", "الدكتور")}${th("dept", "القسم")}${th("days", "أيام")}${th("shifts", "شيفتات")}${th("sessions", "Sessions")}${th("cases", "الحالات")}${th("noShow", "محضرش")}${th("rate", "نسبة الكنسل")}${th("purple", "بنفسجي")}${th("yellow", "أصفر")}${th("treat", "Service")}${th("perDay", M.many + " / يوم")}</tr></thead>
         <tbody>${docs.map(d => `<tr><td class="nm"><button class="link" data-doc="${esc(d.id)}">${esc(d.name)}</button></td><td>${subCell(d.dept, d.sub)}</td>
-          <td>${d.a.nDays}</td><td>${fmtN(d.a.shifts)}</td><td><b>${fmtN(d.a.sessions)}</b></td><td>${fmtN(d.a.cases)}</td><td class="ns">${fmtN(d.a.noShow)}</td>
+          <td>${d.a.nDays}</td><td>${fmtN(d.a.shifts)}</td><td><b>${fmtN(d.a.sessions)}</b></td><td>${fmtN(d.a.cases)}</td><td class="ns">${cancelCell(d.a)}</td>
           <td class="${d.a.rate > A.rate ? "hi" : ""}">${fmtP(d.a.rate)}</td><td>${fmtN(d.a.purple)}</td><td>${fmtN(d.a.yellow)}</td><td>${fmtN(d.a.treatTotal)}</td><td>${(Math.round(d.a.perDay * 10) / 10).toFixed(1)}</td></tr>`).join("")}</tbody>
       </table></div>
     </section>
@@ -963,8 +971,8 @@ function renderStats() {
   el.querySelectorAll("[data-doc]").forEach(b => b.onclick = () => doctorDetail(b.dataset.doc, range, rows));
   el.querySelectorAll("[data-diff]").forEach(tr => tr.onclick = () => diffDetail(tr.dataset.diff));
   $("#csvBtn").onclick = () => downloadCsv(`doctors-${range.from}-${range.to}.csv`,
-    [["Doctor", "Department", "Days", "Shifts", "Sessions", "Cases", "No-show", "Cancel rate", "Purple sessions", "Yellow (inpatient) sessions", "Service", ...treatNames],
-     ...docs.map(d => [d.name, d.dept, d.a.nDays, d.a.shifts, d.a.sessions, d.a.cases, d.a.noShow, fmtP(d.a.rate), d.a.purple, d.a.yellow, d.a.treatTotal, ...treatNames.map(t => d.a.treat[t] || 0)])]);
+    [["Doctor", "Department", "Days", "Shifts", "Sessions", "Cases", "Cancelled patients", "No-show", "Cancelled sessions", "Cancel rate", "Purple sessions", "Yellow (inpatient) sessions", "Service", ...treatNames],
+     ...docs.map(d => [d.name, d.dept, d.a.nDays, d.a.shifts, d.a.sessions, d.a.cases, d.a.noShowPeople, d.a.noShow, d.a.noShowSessions, fmtP(d.a.rate), d.a.purple, d.a.yellow, d.a.treatTotal, ...treatNames.map(t => d.a.treat[t] || 0)])]);
 }
 
 /* ---- the doctors' marks against the sheet colours, day by day ---- */
@@ -1059,7 +1067,9 @@ function doctorDetail(id, range, rows) {
     <table class="mini"><thead><tr><th></th><th>الدكتور</th><th>متوسط دكاترة القسم</th></tr></thead><tbody>
       <tr><td>Sessions</td><td><b>${fmtN(a.sessions)}</b></td><td>${fmtN(avg("sessions"))}</td></tr>
       <tr><td>الحالات</td><td><b>${fmtN(a.cases)}</b></td><td>${fmtN(avg("cases"))}</td></tr>
-      <tr><td>محضرش</td><td><b>${fmtN(a.noShow)}</b> (${fmtP(a.rate)})</td><td>${fmtN(avg("noShow"))}</td></tr>
+      <tr><td>كنسل: مرضى</td><td><b>${fmtN(a.noShowPeople)}</b></td><td>${fmtN(avg("noShowPeople"))}</td></tr>
+      <tr><td>كنسل (اللي بنقارن بيه)</td><td><b>${fmtN(a.noShow)}</b> (${fmtP(a.rate)})</td><td>${fmtN(avg("noShow"))}</td></tr>
+      <tr><td>جلسات اتلغت</td><td><b>${fmtN(a.noShowSessions)}</b></td><td>${fmtN(avg("noShowSessions"))}</td></tr>
       <tr><td>Service</td><td><b>${fmtN(a.treatTotal)}</b></td><td>${fmtN(avg("treatTotal"))}</td></tr>
       <tr><td>أيام الشغل</td><td><b>${a.nDays}</b></td><td>${fmtN(avg("nDays"))}</td></tr>
       <tr><td>الشيفتات</td><td><b>${a.shifts}</b></td><td>${fmtN(avg("shifts"))}</td></tr>
@@ -1725,8 +1735,8 @@ const EXPORTS = {
         const rows = rowsIn({ from: exp.from, to: exp.to }); state.source = keep;
         const by = [...groupBy(rows, r => r.id + "|" + r.dept).values()].map(rs => ({ r: rs[0], a: agg(rs) }))
           .sort((x, y) => x.r.dept.localeCompare(y.r.dept) || y.a.sessions - x.a.sessions);
-        out[title] = [["Doctor", "Department", "Group", "Days", "Shifts", "Sessions", "Cases", "No-show / cancelled", "Cancel rate", "Purple sessions", "Yellow (inpatient) sessions", "Service"],
-          ...by.map(({ r, a }) => [r.name, r.dept, r.sub, a.nDays, a.shifts, a.sessions, a.cases, a.noShow, fmtP(a.rate), a.purple, a.yellow, a.treatTotal])];
+        out[title] = [["Doctor", "Department", "Group", "Days", "Shifts", "Sessions", "Cases", "Cancelled patients", "No-show / cancelled", "Cancelled sessions", "Cancel rate", "Purple sessions", "Yellow (inpatient) sessions", "Service"],
+          ...by.map(({ r, a }) => [r.name, r.dept, r.sub, a.nDays, a.shifts, a.sessions, a.cases, a.noShowPeople, a.noShow, a.noShowSessions, fmtP(a.rate), a.purple, a.yellow, a.treatTotal])];
       }
       return out;
     } },
@@ -1738,8 +1748,8 @@ const EXPORTS = {
       const days = [...groupBy(rows, r => r.date + "|" + r.dept).entries()].map(([k, rs]) => [...k.split("|"), agg(rs)]).sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
       const tAll = agg(rows).treat;
       return {
-        Departments: [["Department", "Shifts", "Days", "Sessions", "Cases", "Cancelled", "Cancel rate", "Purple", "Yellow (inpatient)", "Service"],
-          ...deps.map(([k, a]) => [k, a.shifts, a.nDays, a.sessions, a.cases, a.noShow, fmtP(a.rate), a.purple, a.yellow, a.treatTotal])],
+        Departments: [["Department", "Shifts", "Days", "Sessions", "Cases", "Cancelled patients", "Cancelled", "Cancelled sessions", "Cancel rate", "Purple", "Yellow (inpatient)", "Service"],
+          ...deps.map(([k, a]) => [k, a.shifts, a.nDays, a.sessions, a.cases, a.noShowPeople, a.noShow, a.noShowSessions, fmtP(a.rate), a.purple, a.yellow, a.treatTotal])],
         "By day": [["Date", "Department", "Shifts", "Sessions", "Cases", "Cancelled"], ...days.map(([d, k, a]) => [d, k, a.shifts, a.sessions, a.cases, a.noShow])],
         Service: [["Service", "Count"], ...Object.entries(tAll).sort((a, b) => b[1] - a[1])],
       };
