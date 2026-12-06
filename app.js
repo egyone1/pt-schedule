@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=41";
-import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=41";
+import { createStore, treatmentsOf } from "./store.js?v=42";
+import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=42";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -939,6 +939,8 @@ function renderStats() {
       </table></div>
     </section>
 
+    ${diffBlock(range)}
+
     <details class="card block">
       <summary><h3>يوم بيوم لكل دكتور</h3></summary>
       <div class="table-wrap"><table class="stats">
@@ -959,9 +961,89 @@ function renderStats() {
     renderStats();
   });
   el.querySelectorAll("[data-doc]").forEach(b => b.onclick = () => doctorDetail(b.dataset.doc, range, rows));
+  el.querySelectorAll("[data-diff]").forEach(tr => tr.onclick = () => diffDetail(tr.dataset.diff));
   $("#csvBtn").onclick = () => downloadCsv(`doctors-${range.from}-${range.to}.csv`,
     [["Doctor", "Department", "Days", "Shifts", "Sessions", "Cases", "No-show", "Cancel rate", "Purple sessions", "Yellow (inpatient) sessions", "Service", ...treatNames],
      ...docs.map(d => [d.name, d.dept, d.a.nDays, d.a.shifts, d.a.sessions, d.a.cases, d.a.noShow, fmtP(d.a.rate), d.a.purple, d.a.yellow, d.a.treatTotal, ...treatNames.map(t => d.a.treat[t] || 0)])]);
+}
+
+/* ---- the doctors' marks against the sheet colours, day by day ---- */
+function diffDays(range) {
+  const out = [];
+  for (const s of state.stats) {
+    if (s.date < range.from || s.date > range.to) continue;
+    const x = { date: s.date, shS: 0, shC: 0, drS: 0, drX: 0, noSub: 0, blank: 0 };
+    for (const d of Object.values(s.doctors || {})) {
+      const dept = deptOf(d);
+      if (!viewerAllows(dept) || !inDept({ dept, sub: isOutDept(dept) ? subOf(d) : "" })) continue;
+      const sh = d.sheet || {};
+      x.shS += sh.sessions || 0; x.shC += sh.cancelled || 0;
+      if (d.submitted) { x.drS += d.attended || 0; x.drX += d.noShow || 0; x.blank += d.unmarked || 0; }
+      else if (d.booked) x.noSub++;
+    }
+    if (x.shS + x.shC + x.drS + x.drX) out.push(x);
+  }
+  return out.sort((a, b) => b.date.localeCompare(a.date));
+}
+const signed = n => n > 0 ? "+" + fmtN(n) : n < 0 ? "−" + fmtN(-n) : "0";
+function diffBlock(range) {
+  const days = diffDays(range);
+  if (!days.length) return "";
+  return `<section class="card block">
+    <h3>الفرق بين الدكاترة والشيت</h3>
+    <p class="hint">«الشيت» = ألوان شيت السكرتارية (الأحمر = كنسل). «الدكاترة» = علامات الدكاترة اللي عملوا Submit. دوس على أي يوم عشان تشوف الاختلاف بالأسامي.${state.rep.dept !== "all" ? " · " + esc(state.rep.dept.replace("::", " · ")) + " بس" : ""}</p>
+    <div class="table-wrap"><table class="stats rep">
+      <thead><tr><th class="nm">اليوم</th><th>الشيت: Sessions / كنسل</th><th>الدكاترة: Sessions / محضرش</th><th>الفرق</th><th>معملوش Submit</th><th>من غير علامة</th><th></th></tr></thead>
+      <tbody>${days.map(x => { const same = x.shS === x.drS && x.shC === x.drX && !x.noSub && !x.blank;
+        return `<tr class="click" data-diff="${x.date}"><td class="nm">${arDate(x.date, { weekday: "short", day: "numeric", month: "short" })}</td>
+          <td>${fmtN(x.shS)} / ${fmtN(x.shC)}</td><td>${fmtN(x.drS)} / ${fmtN(x.drX)}</td>
+          <td>${same ? `<span class="up">✓ متطابق</span>` : `Sessions ${signed(x.drS - x.shS)} · كنسل ${signed(x.drX - x.shC)}`}</td>
+          <td class="${x.noSub ? "ns" : ""}">${x.noSub ? x.noSub + " دكتور" : "—"}</td><td class="${x.blank ? "ns" : ""}">${x.blank || "—"}</td>
+          <td><button class="ghost sm">التفاصيل</button></td></tr>`; }).join("")}</tbody>
+    </table></div></section>`;
+}
+const dayOnce = date => new Promise(res => {
+  let un = null, done = false;
+  un = state.store.onDay(date, d => { if (done) return; done = true; res(d); setTimeout(() => un && un(), 0); });
+});
+async function diffDetail(date) {
+  toast("بيحمّل اليوم…");
+  const day = await dayOnce(date);
+  if (!day) return toast("اليوم ده مش موجود");
+  const L = { nosub: [], redCame: [], xNotRed: [], blank: [] }, T = { shS: 0, shC: 0, drS: 0, drX: 0 };
+  const U = s => s.units || 1;
+  for (const d of doctorsOf(day)) {
+    const dept = deptOf(d);
+    if (!viewerAllows(dept) || !inDept({ dept, sub: isOutDept(dept) ? subOf(d) : "" })) continue;
+    const ss = d.sessions || [];
+    for (const s of ss) { if (s.sheet === "red") T.shC++; else T.shS += U(s); }
+    if (!d.submitted) {
+      if (ss.length) L.nosub.push({ d, n: ss.reduce((a, s) => a + (s.sheet === "red" ? 0 : U(s)), 0), red: ss.filter(s => s.sheet === "red").length });
+      continue;
+    }
+    for (const s of ss) {
+      const red = s.sheet === "red", m = s.status || 0;
+      if (m === 1) T.drS += U(s); if (m === 2) T.drX++;
+      if (red && m === 1) L.redCame.push({ d, s });
+      else if (!red && m === 2) L.xNotRed.push({ d, s });
+      else if (!m) L.blank.push({ d, s, red });
+    }
+  }
+  const rows = (list, extra) => `<table class="mini"><thead><tr><th>الدكتور</th><th>الساعة</th><th>المريض</th><th></th>${extra ? "<th>الشيت</th>" : ""}</tr></thead><tbody>
+    ${list.map(({ d, s, red }) => `<tr><td>${esc(d.name)}</td><td><span dir="ltr">${esc(s.start)}</span></td><td>${esc(s.patient)}</td><td>${U(s) > 1 ? "x" + U(s) : ""}</td>${extra ? `<td>${red ? "أحمر (كنسل)" : "جه"}</td>` : ""}</tr>`).join("")}</tbody></table>`;
+  const sec = (title, hint, list, html) => `<h4>${title} <small class="muted">(${list.length})</small></h4><p class="hint">${hint}</p>${list.length ? html : `<p class="muted">مفيش</p>`}`;
+  const sum = list => list.reduce((a, x) => a + U(x.s), 0);
+  modal(`الفرق بين الدكاترة والشيت · ${arDate(date, { weekday: "long", day: "numeric", month: "long" })}`, `
+    <table class="mini"><thead><tr><th></th><th>Sessions</th><th>كنسل / محضرش</th></tr></thead><tbody>
+      <tr><td>الشيت</td><td><b>${fmtN(T.shS)}</b></td><td>${fmtN(T.shC)}</td></tr>
+      <tr><td>الدكاترة</td><td><b>${fmtN(T.drS)}</b></td><td>${fmtN(T.drX)}</td></tr>
+      <tr><td>الفرق</td><td>${signed(T.drS - T.shS)}</td><td>${signed(T.drX - T.shC)}</td></tr></tbody></table>
+    ${sec("🔴 حمرا في الشيت والدكتور علّم إنه جه ✓", `الشيت بيقول كنسل والدكتور بيقول جه: بتزوّد Sessions الدكاترة ${fmtN(sum(L.redCame))} وبتقلل الكنسل ${L.redCame.length}.`, L.redCame, rows(L.redCame))}
+    ${sec("❌ الدكتور علّم محضرش ✗ والخانة مش حمرا", `الدكتور بيقول محضرش والشيت بيقول جه: بتقلل Sessions الدكاترة ${fmtN(sum(L.xNotRed))} وبتزوّد الكنسل ${L.xNotRed.length}.`, L.xNotRed, rows(L.xNotRed))}
+    ${sec("⚪ من غير علامة (عند دكاترة عملوا Submit)", "الشيت بيحسبها على حسب اللون، والدكاترة مش بيحسبوها لا جت ولا كنسل.", L.blank, rows(L.blank, true))}
+    ${sec("⏳ معملوش Submit", "جلساتهم بتتحسب في الشيت بس، ومش داخلة في حساب الدكاترة خالص.", L.nosub,
+      `<table class="mini"><thead><tr><th>الدكتور</th><th>Sessions في الشيت</th><th>كنسل في الشيت</th></tr></thead><tbody>${L.nosub.map(x => `<tr><td>${esc(x.d.name)}</td><td>${fmtN(x.n)}</td><td>${x.red}</td></tr>`).join("")}</tbody></table>`)}
+  `, { ok: "تمام", cancel: "" });
 }
 
 function doctorDetail(id, range, rows) {
