@@ -296,7 +296,10 @@ def parse_day(path_or_wb, day):
             pats = split_patients(v)
             # a 2nd name is a patient only with its own phone, or in Aqua (group sessions); otherwise it is a
             # note such as the doctor's name ("اسلام حمدي" in I Hamdi's column)
-            pats = pats[:1] + [x for x in pats[1:] if x["phone"] or "aqua" in str(sections.get(c, "")).lower()]
+            # (Saturday tabs have no "Outpatient" header, so Outpatient columns read as Aqua: a Neuro / Ortho
+            # doctor is never an Aqua group session)
+            group = "aqua" in str(sections.get(c, "")).lower() and not subs.get(c)
+            pats = pats[:1] + [x for x in pats[1:] if x["phone"] or group]
             for pi, pat in enumerate(pats):              # each patient of a group cell is its own session
               name, details = pat["name"], pat["details"]
               if not name or name.strip().lower() in NOT_PATIENT:
