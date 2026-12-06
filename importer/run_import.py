@@ -77,6 +77,18 @@ def download_workbook(share_url, dest, attempts=3, wait=60):
             time.sleep(wait * (i + 1))
 
 
+def _min(t):
+    m = re.match(r"(\d{1,2}):(\d{2})", str(t or ""))
+    return int(m[1]) * 60 + int(m[2]) if m else None
+
+
+def span_of(ss):
+    """minutes from the doctor's first session to the end of the last one (shifts = 6 hours each)"""
+    a = [x for x in (_min(s.get("start")) for s in ss) if x is not None]
+    b = [x for x in (_min(s.get("end") or s.get("start")) for s in ss) if x is not None]
+    return max(0, max(b) - min(a)) if a and b else 0
+
+
 def summarize(day):
     out = {}
     for key, d in (day.get("doctors") or {}).items():
@@ -87,6 +99,7 @@ def summarize(day):
             "sub": d.get("sub", ""),
             "submitted": bool(d.get("submitted")),
             "booked": sum(s.get("units", 1) for s in ss),
+            "span": span_of(ss),
             "attended": sum(s.get("units", 1) for s in ss if s.get("status") == 1),
             "cases": sum(1 for s in ss if s.get("status") == 1),
             "noShow": sum(1 for s in ss if s.get("status") == 2),

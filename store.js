@@ -1,5 +1,5 @@
 // Data layer: Firebase (live) or localStorage (demo, when config.js has no apiKey).
-import { firebaseConfig } from "./config.js?v=40";
+import { firebaseConfig } from "./config.js?v=41";
 
 // Treatment codes the secretaries write in a booking ("mt+es+us", "mt*2", "hot mgt") -> one name each.
 // Keep in step with importer/codes.py (same list, same rules).
@@ -28,6 +28,13 @@ const addTreat = (into, sessions) => {
   return into;
 };
 
+// minutes from a doctor's first session to the end of the last one (cancelled ones too: the doctor was there)
+const toMin = t => { const m = /^(\d{1,2}):(\d{2})/.exec(String(t || "")); return m ? +m[1] * 60 + +m[2] : null; };
+export function spanOf(ss) {
+  const a = ss.map(s => toMin(s.start)).filter(x => x != null), b = ss.map(s => toMin(s.end || s.start)).filter(x => x != null);
+  return a.length && b.length ? Math.max(0, Math.max(...b) - Math.min(...a)) : 0;
+}
+
 // Two views of one day: what the doctors marked, and what the booking sheet shows (red = cancelled).
 export function summarize(day) {
   const out = {};
@@ -40,6 +47,7 @@ export function summarize(day) {
       sub: d.sub || "",
       submitted: !!d.submitted,
       booked: ss.reduce((a, s) => a + (s.units || 1), 0),
+      span: spanOf(ss),
       attended: came.reduce((a, s) => a + (s.units || 1), 0),
       cases: came.length,
       noShow: ss.filter(s => s.status === 2).length,

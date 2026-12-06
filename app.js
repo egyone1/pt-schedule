@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=40";
-import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=40";
+import { createStore, treatmentsOf } from "./store.js?v=41";
+import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=41";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -716,7 +716,10 @@ async function deleteNotice(id) {
 
 /* ---------------- reports (admin only) ---------------- */
 // "sessions" = a session over 1h15 counts twice; "cases" = every attended patient counts once
-const METRICS = { sessions: { one: "جلسة", many: "الجلسات" }, cases: { one: "حالة", many: "الحالات" } };
+// a shift = 6 hours: the doctor's day (first session -> end of the last) rounded to the nearest 6 hours, at least 1
+const SHIFT_MIN = 360;
+const shiftsOf = r => r.span ? Math.max(1, Math.round(r.span / SHIFT_MIN)) : (r.booked || r.sessions || r.noShow ? 1 : 0);
+const METRICS = { sessions: { one: "Session", many: "Sessions" }, cases: { one: "حالة", many: "الحالات" } };
 const valOf = r => state.metric === "cases" ? r.cases : r.sessions;
 const fmtN = n => Math.round(n).toLocaleString("en-US");
 const fmtP = x => (Math.round(x * 1000) / 10).toFixed(1) + "%";
@@ -749,23 +752,23 @@ function rowsIn(range) {
       rows.push(state.source === "sheet" ? {
         date: s.date, id: idName(d.name), name: d.name, dept: deptOf(d), sub: isOutDept(deptOf(d)) ? subOf(d) : "",
         sessions: sh.sessions || 0, cases: sh.cases || 0, noShow: sh.cancelled || 0,
-        booked: d.booked || 0, unmarked: 0, treat: sh.treat || {}, purple: sh.purple || 0, yellow: sh.yellow || 0,
+        booked: d.booked || 0, span: d.span || 0, unmarked: 0, treat: sh.treat || {}, purple: sh.purple || 0, yellow: sh.yellow || 0,
       } : {
         date: s.date, id: idName(d.name), name: d.name, dept: deptOf(d), sub: isOutDept(deptOf(d)) ? subOf(d) : "",
         sessions: d.attended || 0, cases: d.cases ?? d.attended ?? 0, noShow: d.noShow || 0,
-        booked: d.booked || 0, unmarked: d.unmarked || 0, treat: d.treat || {}, purple: sh.purple || 0, yellow: sh.yellow || 0,
+        booked: d.booked || 0, span: d.span || 0, unmarked: d.unmarked || 0, treat: d.treat || {}, purple: sh.purple || 0, yellow: sh.yellow || 0,
       });
     }
   }
   return rows;
 }
 function agg(rows) {
-  const a = { sessions: 0, cases: 0, noShow: 0, booked: 0, unmarked: 0, purple: 0, yellow: 0, yellowOut: 0, treat: {}, ids: new Set(), days: new Set() };
+  const a = { sessions: 0, cases: 0, noShow: 0, booked: 0, unmarked: 0, purple: 0, yellow: 0, yellowOut: 0, shifts: 0, treat: {}, ids: new Set(), days: new Set() };
   for (const r of rows) {
     a.sessions += r.sessions; a.cases += r.cases; a.noShow += r.noShow; a.booked += r.booked; a.unmarked += r.unmarked;
     a.purple += r.purple || 0; a.yellow += r.yellow || 0;
     if (isOutDept(r.dept)) a.yellowOut += r.yellow || 0;      // inpatient patients seen by Outpatient doctors
-    a.ids.add(r.id); a.days.add(r.date);
+    a.ids.add(r.id); a.days.add(r.date); a.shifts += shiftsOf(r);
     for (const [t, n] of Object.entries(r.treat)) a.treat[t] = (a.treat[t] || 0) + n;
   }
   a.rate = a.cases + a.noShow ? a.noShow / (a.cases + a.noShow) : 0;
@@ -882,7 +885,7 @@ function renderStats() {
   const allA = agg(all);
   // doctors
   const docs = [...groupBy(rows, r => r.id)].map(([id, v]) => ({ id, name: v[v.length - 1].name, dept: v[v.length - 1].dept, sub: v[v.length - 1].sub, a: agg(v) }));
-  const sortKey = { purple: d => d.a.purple, yellow: d => d.a.yellow, name: d => d.name.toLowerCase(), dept: d => d.dept, days: d => d.a.nDays, sessions: d => d.a.sessions, cases: d => d.a.cases,
+  const sortKey = { purple: d => d.a.purple, yellow: d => d.a.yellow, name: d => d.name.toLowerCase(), dept: d => d.dept, days: d => d.a.nDays, sessions: d => d.a.sessions, cases: d => d.a.cases, shifts: d => d.a.shifts,
     noShow: d => d.a.noShow, rate: d => d.a.rate, treat: d => d.a.treatTotal, perDay: d => d.a.perDay }[state.rep.sort] || (d => d.a.sessions);
   docs.sort((x, y) => { const a = sortKey(x), b = sortKey(y); return (a > b ? 1 : a < b ? -1 : 0) * state.rep.dir; });
   // treatments by department
@@ -894,23 +897,23 @@ function renderStats() {
   const th = (key, label) => `<th class="sortable ${state.rep.sort === key ? "sorted" : ""}" data-sort="${key}">${label}${state.rep.sort === key ? (state.rep.dir < 0 ? " ▾" : " ▴") : ""}</th>`;
   el.innerHTML = head + `
     <div class="kpis">
-      <div class="card kpi"><div class="k">الجلسات اللي اتعملت</div><div class="v">${fmtN(A.sessions)}</div><div class="s">${fmtN(A.sessions / Math.max(1, A.nDays))} في اليوم · ${A.nDays} يوم</div></div>
+      <div class="card kpi"><div class="k">Sessions</div><div class="v">${fmtN(A.sessions)}</div><div class="s">${fmtN(A.sessions / Math.max(1, A.nDays))} في اليوم · ${A.nDays} يوم</div></div>
       <div class="card kpi"><div class="k">الحالات (المرضى اللي حضروا)</div><div class="v">${fmtN(A.cases)}</div><div class="s">${fmtN(A.sessions - A.cases)} جلسة زيادة (ex/balance/pb/wb/gait أو mt2)</div></div>
       <div class="card kpi bad"><div class="k">${state.source === "sheet" ? "كنسل (أحمر في الجدول)" : "محضرش (كنسل)"}</div><div class="v">${fmtN(A.noShow)}</div><div class="s">${fmtP(A.rate)} من الحالات</div></div>
-      <div class="card kpi"><div class="k">العلاجات</div><div class="v">${fmtN(A.treatTotal)}</div><div class="s">${A.treatTypes} نوع · أكتر واحد ${esc(A.topTreat)}</div></div>
+      <div class="card kpi"><div class="k">Service</div><div class="v">${fmtN(A.treatTotal)}</div><div class="s">${A.treatTypes} نوع · أكتر واحد ${esc(A.topTreat)}</div></div>
       <div class="card kpi purple"><div class="k">جلسات بنفسجي (في الجدول)</div><div class="v">${fmtN(A.purple)}</div><div class="s">${fmtP(A.purple / Math.max(1, A.sessions))} من الجلسات</div></div>
       <div class="card kpi yellow"><div class="k">Inpatient (أصفر + أزرق) جوه Outpatient</div><div class="v">${fmtN(A.yellowOut)}</div><div class="s">جلسات مرضى Inpatient مع دكاترة Outpatient · الأصفر كله ${fmtN(A.yellow)}</div></div>
-      <div class="card kpi"><div class="k">الدكاترة</div><div class="v">${A.doctors}</div><div class="s">${fmtN(valOf(A) / Math.max(1, A.doctors))} ${M.one} للدكتور</div></div>
+      <div class="card kpi"><div class="k">عدد الشيفتات</div><div class="v">${fmtN(A.shifts)}</div><div class="s">الشيفت = 6 ساعات · ${(Math.round(valOf(A) / Math.max(1, A.shifts) * 10) / 10).toFixed(1)} ${M.one} للشيفت · ${A.doctors} دكتور</div></div>
     </div>
 
     <section class="card block">
       <h3>الأقسام</h3><p class="hint">دوس على قسم عشان تشوف دكاترته وعلاجاته بس.</p>
       <div class="table-wrap"><table class="stats rep">
-        <thead><tr><th class="nm">القسم</th><th>الدكاترة</th><th>الجلسات</th><th>الحالات</th><th>محضرش</th><th>نسبة الكنسل</th><th>بنفسجي</th><th>Inpatient (أصفر + أزرق)</th><th>العلاجات</th><th>أنواع العلاج</th><th>أكتر علاج</th><th>${M.many} / يوم</th></tr></thead>
+        <thead><tr><th class="nm">القسم</th><th>الشيفتات</th><th>Sessions</th><th>الحالات</th><th>محضرش</th><th>نسبة الكنسل</th><th>بنفسجي</th><th>Inpatient (أصفر + أزرق)</th><th>Service</th><th>أنواع الـ Service</th><th>أكتر Service</th><th>${M.many} / يوم</th></tr></thead>
         <tbody>${deptTable.map(({ k, label, a, isSub }) => `<tr class="click ${isSub ? "subrow" : ""} ${state.rep.dept === k ? "picked" : ""}" data-pick-dept="${esc(k)}">
-          <td class="nm">${isSub ? `<span class="subtag">${esc(label)}</span>` : deptCell(k)}</td><td>${a.doctors}</td><td><b>${fmtN(a.sessions)}</b></td><td>${fmtN(a.cases)}</td><td class="ns">${fmtN(a.noShow)}</td>
+          <td class="nm">${isSub ? `<span class="subtag">${esc(label)}</span>` : deptCell(k)}</td><td>${fmtN(a.shifts)}</td><td><b>${fmtN(a.sessions)}</b></td><td>${fmtN(a.cases)}</td><td class="ns">${fmtN(a.noShow)}</td>
           <td>${fmtP(a.rate)}</td><td>${fmtN(a.purple)}</td><td>${fmtN(a.yellow)}</td><td>${fmtN(a.treatTotal)}</td><td>${a.treatTypes}</td><td>${esc(a.topTreat)}</td><td>${fmtN(a.perDay)}</td></tr>`).join("")}</tbody>
-        <tfoot><tr><td class="nm">كل الأقسام</td><td>${allA.doctors}</td><td>${fmtN(allA.sessions)}</td><td>${fmtN(allA.cases)}</td><td class="ns">${fmtN(allA.noShow)}</td>
+        <tfoot><tr><td class="nm">كل الأقسام</td><td>${fmtN(allA.shifts)}</td><td>${fmtN(allA.sessions)}</td><td>${fmtN(allA.cases)}</td><td class="ns">${fmtN(allA.noShow)}</td>
           <td>${fmtP(allA.rate)}</td><td>${fmtN(allA.purple)}</td><td>${fmtN(allA.yellow)}</td><td>${fmtN(allA.treatTotal)}</td><td>${allA.treatTypes}</td><td>${esc(allA.topTreat)}</td><td>${fmtN(allA.perDay)}</td></tr></tfoot>
       </table></div>
     </section>
@@ -918,17 +921,17 @@ function renderStats() {
     <section class="card block">
       <h3>الدكاترة</h3><p class="hint">دوس على عنوان أي عمود عشان ترتّب بيه، ودوس على اسم الدكتور عشان تشوف تفاصيله.</p>
       <div class="table-wrap"><table class="stats rep">
-        <thead><tr>${th("name", "الدكتور")}${th("dept", "القسم")}${th("days", "أيام")}${th("sessions", "الجلسات")}${th("cases", "الحالات")}${th("noShow", "محضرش")}${th("rate", "نسبة الكنسل")}${th("purple", "بنفسجي")}${th("yellow", "أصفر")}${th("treat", "العلاجات")}${th("perDay", M.many + " / يوم")}</tr></thead>
+        <thead><tr>${th("name", "الدكتور")}${th("dept", "القسم")}${th("days", "أيام")}${th("shifts", "شيفتات")}${th("sessions", "Sessions")}${th("cases", "الحالات")}${th("noShow", "محضرش")}${th("rate", "نسبة الكنسل")}${th("purple", "بنفسجي")}${th("yellow", "أصفر")}${th("treat", "Service")}${th("perDay", M.many + " / يوم")}</tr></thead>
         <tbody>${docs.map(d => `<tr><td class="nm"><button class="link" data-doc="${esc(d.id)}">${esc(d.name)}</button></td><td>${subCell(d.dept, d.sub)}</td>
-          <td>${d.a.nDays}</td><td><b>${fmtN(d.a.sessions)}</b></td><td>${fmtN(d.a.cases)}</td><td class="ns">${fmtN(d.a.noShow)}</td>
+          <td>${d.a.nDays}</td><td>${fmtN(d.a.shifts)}</td><td><b>${fmtN(d.a.sessions)}</b></td><td>${fmtN(d.a.cases)}</td><td class="ns">${fmtN(d.a.noShow)}</td>
           <td class="${d.a.rate > A.rate ? "hi" : ""}">${fmtP(d.a.rate)}</td><td>${fmtN(d.a.purple)}</td><td>${fmtN(d.a.yellow)}</td><td>${fmtN(d.a.treatTotal)}</td><td>${(Math.round(d.a.perDay * 10) / 10).toFixed(1)}</td></tr>`).join("")}</tbody>
       </table></div>
     </section>
 
     <section class="card block">
-      <h3>أنواع العلاج</h3><p class="hint">عدد مرات كل علاج في الجلسات اللي حضرت (mt*2 بيتحسب مرتين).</p>
+      <h3>أنواع الـ Service</h3><p class="hint">عدد مرات كل Service في الجلسات اللي حضرت (mt*2 بيتحسب مرتين).</p>
       <div class="table-wrap"><table class="stats rep">
-        <thead><tr><th class="nm">العلاج</th>${tDepts.map(k => `<th>${deptCell(k)}</th>`).join("")}${tDepts.length > 1 ? "<th>الإجمالي</th>" : ""}<th>من كل العلاجات</th></tr></thead>
+        <thead><tr><th class="nm">Service</th>${tDepts.map(k => `<th>${deptCell(k)}</th>`).join("")}${tDepts.length > 1 ? "<th>الإجمالي</th>" : ""}<th>من كل الـ Service</th></tr></thead>
         <tbody>${treatNames.map(t => { const tot = A.treat[t]; return `<tr><td class="nm">${esc(t)}</td>
           ${tDepts.map(k => { const v = byDept.find(x => x.k === k)?.a.treat[t] || 0; return `<td class="${v ? "" : "zero"}">${v ? fmtN(v) : "·"}</td>`; }).join("")}
           ${tDepts.length > 1 ? `<td class="tot">${fmtN(tot)}</td>` : ""}<td><span class="bar-cell"><i style="width:${Math.round(tot / A.treatTotal * 100)}%"></i>${fmtP(tot / A.treatTotal)}</span></td></tr>`; }).join("")}</tbody>
@@ -957,8 +960,8 @@ function renderStats() {
   });
   el.querySelectorAll("[data-doc]").forEach(b => b.onclick = () => doctorDetail(b.dataset.doc, range, rows));
   $("#csvBtn").onclick = () => downloadCsv(`doctors-${range.from}-${range.to}.csv`,
-    [["Doctor", "Department", "Days", "Sessions", "Cases", "No-show", "Cancel rate", "Purple sessions", "Yellow (inpatient) sessions", "Treatments", ...treatNames],
-     ...docs.map(d => [d.name, d.dept, d.a.nDays, d.a.sessions, d.a.cases, d.a.noShow, fmtP(d.a.rate), d.a.purple, d.a.yellow, d.a.treatTotal, ...treatNames.map(t => d.a.treat[t] || 0)])]);
+    [["Doctor", "Department", "Days", "Shifts", "Sessions", "Cases", "No-show", "Cancel rate", "Purple sessions", "Yellow (inpatient) sessions", "Service", ...treatNames],
+     ...docs.map(d => [d.name, d.dept, d.a.nDays, d.a.shifts, d.a.sessions, d.a.cases, d.a.noShow, fmtP(d.a.rate), d.a.purple, d.a.yellow, d.a.treatTotal, ...treatNames.map(t => d.a.treat[t] || 0)])]);
 }
 
 function doctorDetail(id, range, rows) {
@@ -972,17 +975,18 @@ function doctorDetail(id, range, rows) {
   modal(`${mine[mine.length - 1].name} · ${dept}`, `
     <p class="hint">${rangeLabel(range)}</p>
     <table class="mini"><thead><tr><th></th><th>الدكتور</th><th>متوسط دكاترة القسم</th></tr></thead><tbody>
-      <tr><td>الجلسات</td><td><b>${fmtN(a.sessions)}</b></td><td>${fmtN(avg("sessions"))}</td></tr>
+      <tr><td>Sessions</td><td><b>${fmtN(a.sessions)}</b></td><td>${fmtN(avg("sessions"))}</td></tr>
       <tr><td>الحالات</td><td><b>${fmtN(a.cases)}</b></td><td>${fmtN(avg("cases"))}</td></tr>
       <tr><td>محضرش</td><td><b>${fmtN(a.noShow)}</b> (${fmtP(a.rate)})</td><td>${fmtN(avg("noShow"))}</td></tr>
-      <tr><td>العلاجات</td><td><b>${fmtN(a.treatTotal)}</b></td><td>${fmtN(avg("treatTotal"))}</td></tr>
+      <tr><td>Service</td><td><b>${fmtN(a.treatTotal)}</b></td><td>${fmtN(avg("treatTotal"))}</td></tr>
       <tr><td>أيام الشغل</td><td><b>${a.nDays}</b></td><td>${fmtN(avg("nDays"))}</td></tr>
+      <tr><td>الشيفتات</td><td><b>${a.shifts}</b></td><td>${fmtN(avg("shifts"))}</td></tr>
     </tbody></table>
-    <h4>العلاجات</h4>
+    <h4>Service</h4>
     <div class="treat-chips">${treat.map(([t, n]) => `<span>${esc(t)} <b>${n}</b></span>`).join("") || "—"}</div>
     <h4>يوم بيوم</h4>
-    <table class="mini"><thead><tr><th>اليوم</th><th>جلسات</th><th>حالات</th><th>محضرش</th></tr></thead><tbody>
-      ${days.map(([d, v]) => { const x = agg(v); return `<tr><td>${arDate(d, { weekday: "short", day: "numeric", month: "short" })}</td><td>${x.sessions}</td><td>${x.cases}</td><td class="ns">${x.noShow || ""}</td></tr>`; }).join("")}
+    <table class="mini"><thead><tr><th>اليوم</th><th>شيفتات</th><th>Sessions</th><th>حالات</th><th>محضرش</th></tr></thead><tbody>
+      ${days.map(([d, v]) => { const x = agg(v); return `<tr><td>${arDate(d, { weekday: "short", day: "numeric", month: "short" })}</td><td>${x.shifts}</td><td>${x.sessions}</td><td>${x.cases}</td><td class="ns">${x.noShow || ""}</td></tr>`; }).join("")}
     </tbody></table>`, { ok: "تمام", cancel: "" });
 }
 
@@ -1032,8 +1036,8 @@ function renderAnalysis() {
   const perDay = (a, k) => a.nDays ? a[k] / a.nDays : 0;
 
   const metricsRows = [
-    ["الجلسات", A.sessions, B.sessions, false], ["الحالات", A.cases, B.cases, false], ["محضرش (كنسل)", A.noShow, B.noShow, true],
-    ["العلاجات", A.treatTotal, B.treatTotal, false], ["الدكاترة", A.doctors, B.doctors, false], ["أيام الشغل", A.nDays, B.nDays, false],
+    ["Sessions", A.sessions, B.sessions, false], ["الحالات", A.cases, B.cases, false], ["محضرش (كنسل)", A.noShow, B.noShow, true],
+    ["Service", A.treatTotal, B.treatTotal, false], ["الشيفتات", A.shifts, B.shifts, false], ["أيام الشغل", A.nDays, B.nDays, false],
   ];
   const keyOf = r => [r.dept, r.sub ? r.dept + "::" + r.sub : null];
   const deptsA = new Map(), deptsB = new Map();
@@ -1064,7 +1068,7 @@ function renderAnalysis() {
       <div class="table-wrap"><table class="stats rep">
         <thead><tr><th class="nm"></th><th>الفترة الأولى</th><th>الفترة التانية</th><th>الفرق</th><th>الأولى / يوم</th><th>التانية / يوم</th><th>الفرق في اليوم</th></tr></thead>
         <tbody>${metricsRows.map(([l, a, b, bad]) => {
-          const key = { "الجلسات": "sessions", "الحالات": "cases", "محضرش (كنسل)": "noShow", "العلاجات": "treatTotal" }[l];
+          const key = { "Sessions": "sessions", "الحالات": "cases", "محضرش (كنسل)": "noShow", "Service": "treatTotal" }[l];
           const d = bad ? deltaBad : delta;
           return `<tr><td class="nm">${l}</td><td><b>${fmtN(a)}</b></td><td>${fmtN(b)}</td><td>${d(a, b)}</td>
             ${key ? `<td>${fmtN(perDay(A, key))}</td><td>${fmtN(perDay(B, key))}</td><td>${d(perDay(A, key), perDay(B, key))}</td>` : "<td></td><td></td><td></td>"}</tr>`; }).join("")}
@@ -1076,7 +1080,7 @@ function renderAnalysis() {
     <section class="card block">
       <h3>الأقسام</h3>
       <div class="table-wrap"><table class="stats rep">
-        <thead><tr><th class="nm">القسم</th><th>${M.many} الأولى</th><th>${M.many} التانية</th><th>الفرق</th><th>كنسل الأولى</th><th>كنسل التانية</th><th>العلاجات الأولى</th><th>العلاجات التانية</th></tr></thead>
+        <thead><tr><th class="nm">القسم</th><th>${M.many} الأولى</th><th>${M.many} التانية</th><th>الفرق</th><th>كنسل الأولى</th><th>كنسل التانية</th><th>Service الأولى</th><th>Service التانية</th></tr></thead>
         <tbody>${dRows.map(({ k, a, b }) => `<tr class="${k.includes("::") ? "subrow" : ""}"><td class="nm">${k.includes("::") ? `<span class="subtag">${esc(SUB_LABEL[k.split("::")[1]] || k.split("::")[1])}</span>` : deptCell(k)}</td><td><b>${fmtN(valOf(a))}</b></td><td>${fmtN(valOf(b))}</td><td>${delta(valOf(a), valOf(b))}</td>
           <td>${fmtP(a.rate)}</td><td>${fmtP(b.rate)}</td><td>${fmtN(a.treatTotal)}</td><td>${fmtN(b.treatTotal)}</td></tr>`).join("")}</tbody>
       </table></div>
@@ -1095,7 +1099,7 @@ function renderAnalysis() {
       <div class="card chart-card"><h3>${M.many} كل يوم · الفترة الأولى</h3><p>حضر ومحضرش</p><div class="chart-box"><canvas id="cDay"></canvas></div></div>
       <div class="card chart-card"><h3>متوسط ${M.many} حسب يوم الأسبوع</h3><p>الفترة الأولى مقابل التانية</p><div class="chart-box"><canvas id="cWeek"></canvas></div></div>
       <div class="card chart-card"><h3>${M.many} حسب القسم</h3><p>الفترة الأولى مقابل التانية</p><div class="chart-box"><canvas id="cSec"></canvas></div></div>
-      <div class="card chart-card"><h3>أكتر العلاجات</h3><p>الفترة الأولى مقابل التانية</p><div class="chart-box"><canvas id="cTreat"></canvas></div></div>
+      <div class="card chart-card"><h3>أكتر Service</h3><p>الفترة الأولى مقابل التانية</p><div class="chart-box"><canvas id="cTreat"></canvas></div></div>
     </div>`}`;
 
   bindPeriod(el, "a", state.cmpA, renderAnalysis);
@@ -1505,7 +1509,7 @@ function renderAbsence() {
 
 /* ---- charts: the week day by day, new patients a month, top diagnoses ---- */
 const wkc = { weeks: 4, metric: "sessions", dept: "", charts: [] };
-const WK_METRICS = { sessions: "الجلسات", cases: "الحالات", noShow: "الكنسل / محضرش", doctors: "عدد الدكاترة" };
+const WK_METRICS = { sessions: "Sessions", cases: "الحالات", noShow: "الكنسل / محضرش", doctors: "عدد الشيفتات" };
 const weekOf = iso => addDays(iso, -((new Date(iso + "T12:00:00").getDay() + 1) % 7));   // the week starts on Saturday
 function renderCharts() {
   wkc.charts.forEach(c => c.destroy()); wkc.charts = [];
@@ -1520,12 +1524,12 @@ function renderCharts() {
   if (wkc.dept !== "all") rows = rows.filter(r => r.dept === wkc.dept);
   const byDay = new Map();
   for (const r of rows) {
-    const x = byDay.get(r.date) || { sessions: 0, cases: 0, noShow: 0, ids: new Set() };
+    const x = byDay.get(r.date) || { sessions: 0, cases: 0, noShow: 0, shifts: 0 };
     x.sessions += r.sessions; x.cases += r.cases; x.noShow += r.noShow;
-    if (r.sessions + r.noShow > 0) x.ids.add(r.id);
+    x.shifts += shiftsOf(r);
     byDay.set(r.date, x);
   }
-  const val = (d, m = wkc.metric) => { const x = byDay.get(d); return !x ? null : m === "doctors" ? x.ids.size : x[m]; };
+  const val = (d, m = wkc.metric) => { const x = byDay.get(d); return !x ? null : m === "doctors" ? x.shifts : x[m]; };
   const dayOf = (w, i) => addDays(w, i);
   // averages per weekday over the weeks shown
   const avg = WEEK.map((_, i) => { const v = weeks.map(w => val(dayOf(w, i))).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0; });
@@ -1553,8 +1557,7 @@ function renderCharts() {
     <section class="card block"><h3>الأسابيع جنب بعض</h3><div class="chart-box"><canvas id="wkTot"></canvas></div>
       <table class="tbl reg-tbl" style="margin-top:10px"><thead><tr><th>الأسبوع</th>${Object.values(WK_METRICS).map(l => `<th>${l}</th>`).join("")}<th>نسبة الكنسل</th></tr></thead><tbody>
       ${weeks.map(w => { const s = m => Array.from({ length: 7 }, (_, i) => val(dayOf(w, i), m) || 0); const sum = m => s(m).reduce((a, b) => a + b, 0);
-        const docs = new Set(Array.from({ length: 7 }, (_, i) => [...(byDay.get(dayOf(w, i))?.ids || [])]).flat()).size;
-        return `<tr><td><span dir="ltr">${shortDate(w)} – ${shortDate(addDays(w, 6))}</span></td><td>${fmtN(sum("sessions"))}</td><td>${fmtN(sum("cases"))}</td><td>${fmtN(sum("noShow"))}</td><td>${docs}</td><td>${fmtP(sum("noShow") / Math.max(1, sum("cases") + sum("noShow")))}</td></tr>`; }).join("")}
+        return `<tr><td><span dir="ltr">${shortDate(w)} – ${shortDate(addDays(w, 6))}</span></td><td>${fmtN(sum("sessions"))}</td><td>${fmtN(sum("cases"))}</td><td>${fmtN(sum("noShow"))}</td><td>${fmtN(sum("doctors"))}</td><td>${fmtP(sum("noShow") / Math.max(1, sum("cases") + sum("noShow")))}</td></tr>`; }).join("")}
       </tbody></table></section>
     <div class="two-col">
       <section class="card block"><h3>المرضى الجداد كل شهر</h3><p class="hint">Outpatient · ${shortDate(regFrom())} أول شهر في السجل فأغلب مرضاه هيبانوا جداد.</p>
@@ -1640,8 +1643,8 @@ const EXPORTS = {
         const rows = rowsIn({ from: exp.from, to: exp.to }); state.source = keep;
         const by = [...groupBy(rows, r => r.id + "|" + r.dept).values()].map(rs => ({ r: rs[0], a: agg(rs) }))
           .sort((x, y) => x.r.dept.localeCompare(y.r.dept) || y.a.sessions - x.a.sessions);
-        out[title] = [["Doctor", "Department", "Group", "Days", "Sessions", "Cases", "No-show / cancelled", "Cancel rate", "Purple sessions", "Yellow (inpatient) sessions", "Treatments"],
-          ...by.map(({ r, a }) => [r.name, r.dept, r.sub, a.nDays, a.sessions, a.cases, a.noShow, fmtP(a.rate), a.purple, a.yellow, a.treatTotal])];
+        out[title] = [["Doctor", "Department", "Group", "Days", "Shifts", "Sessions", "Cases", "No-show / cancelled", "Cancel rate", "Purple sessions", "Yellow (inpatient) sessions", "Service"],
+          ...by.map(({ r, a }) => [r.name, r.dept, r.sub, a.nDays, a.shifts, a.sessions, a.cases, a.noShow, fmtP(a.rate), a.purple, a.yellow, a.treatTotal])];
       }
       return out;
     } },
@@ -1653,10 +1656,10 @@ const EXPORTS = {
       const days = [...groupBy(rows, r => r.date + "|" + r.dept).entries()].map(([k, rs]) => [...k.split("|"), agg(rs)]).sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
       const tAll = agg(rows).treat;
       return {
-        Departments: [["Department", "Doctors", "Days", "Sessions", "Cases", "Cancelled", "Cancel rate", "Purple", "Yellow (inpatient)", "Treatments"],
-          ...deps.map(([k, a]) => [k, a.doctors, a.nDays, a.sessions, a.cases, a.noShow, fmtP(a.rate), a.purple, a.yellow, a.treatTotal])],
-        "By day": [["Date", "Department", "Doctors", "Sessions", "Cases", "Cancelled"], ...days.map(([d, k, a]) => [d, k, a.doctors, a.sessions, a.cases, a.noShow])],
-        Treatments: [["Treatment", "Count"], ...Object.entries(tAll).sort((a, b) => b[1] - a[1])],
+        Departments: [["Department", "Shifts", "Days", "Sessions", "Cases", "Cancelled", "Cancel rate", "Purple", "Yellow (inpatient)", "Service"],
+          ...deps.map(([k, a]) => [k, a.shifts, a.nDays, a.sessions, a.cases, a.noShow, fmtP(a.rate), a.purple, a.yellow, a.treatTotal])],
+        "By day": [["Date", "Department", "Shifts", "Sessions", "Cases", "Cancelled"], ...days.map(([d, k, a]) => [d, k, a.shifts, a.sessions, a.cases, a.noShow])],
+        Service: [["Service", "Count"], ...Object.entries(tAll).sort((a, b) => b[1] - a[1])],
       };
     } },
 };
