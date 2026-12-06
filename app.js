@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=42";
-import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=42";
+import { createStore, treatmentsOf } from "./store.js?v=43";
+import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=43";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -906,6 +906,8 @@ function renderStats() {
       <div class="card kpi"><div class="k">عدد الشيفتات</div><div class="v">${fmtN(A.shifts)}</div><div class="s">الشيفت = 6 ساعات · ${(Math.round(valOf(A) / Math.max(1, A.shifts) * 10) / 10).toFixed(1)} ${M.one} للشيفت · ${A.doctors} دكتور</div></div>
     </div>
 
+    ${diffBlock(range)}
+
     <section class="card block">
       <h3>الأقسام</h3><p class="hint">دوس على قسم عشان تشوف دكاترته وعلاجاته بس.</p>
       <div class="table-wrap"><table class="stats rep">
@@ -938,8 +940,6 @@ function renderStats() {
         <tfoot><tr><td class="nm">المجموع (${treatNames.length} نوع)</td>${tDepts.map(k => `<td>${fmtN(byDept.find(x => x.k === k)?.a.treatTotal || 0)}</td>`).join("")}${tDepts.length > 1 ? `<td class="tot">${fmtN(A.treatTotal)}</td>` : ""}<td>100%</td></tr></tfoot>
       </table></div>
     </section>
-
-    ${diffBlock(range)}
 
     <details class="card block">
       <summary><h3>يوم بيوم لكل دكتور</h3></summary>
@@ -1109,7 +1109,7 @@ const weekdayOf = iso => WEEK[(new Date(iso + "T12:00:00").getDay() + 1) % 7];
 function renderAnalysis() {
   state.charts.forEach(c => c.destroy()); state.charts = [];
   const el = $("#view-analysis");
-  if (!canStats()) return adminOnly(el);
+  if (!canStats() || (state.viewer && VIEWERS[state.viewer].noCompare)) return adminOnly(el);
   const M = METRICS[state.metric];
   const rA = rangeOf(state.cmpA.preset, state.cmpA.from, state.cmpA.to);
   const rB = rangeOf(state.cmpB.preset, state.cmpB.from, state.cmpB.to);
@@ -1807,6 +1807,28 @@ function renderManage() {
   };
 }
 
+/* ---- a 2nd sideways scrollbar on top of wide tables and the schedule (no need to scroll down to the end) ---- */
+function addTopBars() {
+  document.querySelectorAll(".hbar").forEach(b => { if (!b.nextElementSibling?.matches(".board, .table-wrap")) b.remove(); });
+  document.querySelectorAll("main .board, main .table-wrap").forEach(el => {
+    if (el.previousElementSibling?.classList.contains("hbar")) return;
+    const bar = document.createElement("div"); bar.className = "hbar"; bar.innerHTML = "<div></div>";
+    el.before(bar);
+    const fit = () => { bar.firstChild.style.width = el.scrollWidth + "px"; bar.classList.toggle("off", el.scrollWidth <= el.clientWidth + 2); };
+    bar.addEventListener("scroll", () => { if (el.scrollLeft !== bar.scrollLeft) el.scrollLeft = bar.scrollLeft; });
+    el.addEventListener("scroll", () => { if (bar.scrollLeft !== el.scrollLeft) bar.scrollLeft = el.scrollLeft; });
+    const ro = new ResizeObserver(fit); ro.observe(el); if (el.firstElementChild) ro.observe(el.firstElementChild);
+    fit();
+  });
+}
+{
+  let queued = false;
+  new MutationObserver(() => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; addTopBars(); }); } })
+    .observe(document.querySelector("main"), { childList: true, subtree: true });
+  const hdr = () => document.documentElement.style.setProperty("--hdr", (document.querySelector(".top")?.offsetHeight || 0) + "px");
+  addEventListener("resize", hdr); hdr();
+}
+
 /* ---------------- boot ---------------- */
 (async function boot() {
   state.store = await createStore();
@@ -1818,6 +1840,9 @@ function renderManage() {
     $("#adminBtn").classList.toggle("on", can);
     $("#adminBtn").textContent = state.admin ? "🔓 أدمن" : state.viewer ? `🔓 ${VIEWERS[state.viewer].label}` : "🔒 دخول";
     document.querySelectorAll('.tabs [data-view="stats"], .tabs [data-view="analysis"]').forEach(b => b.hidden = !can);
+    const noCmp = !!(state.viewer && VIEWERS[state.viewer].noCompare);
+    document.querySelectorAll('.tabs [data-view="analysis"]').forEach(b => b.hidden = !can || noCmp);
+    if (noCmp && state.view === "analysis") { setView("stats"); return; }
     document.querySelectorAll(".tabs [data-admin]").forEach(b => b.hidden = !state.admin);   // patients, renewals, export, management
     if (!state.admin && ADMIN_VIEWS.includes(state.view)) { setView(can ? "stats" : "today"); return; }
     document.querySelector(".tabs").classList.toggle("solo", !can);

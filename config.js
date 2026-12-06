@@ -16,4 +16,6 @@ export const VIEWERS = {
   inpatient: { label: "Inpatient", email: "inpatient@cleo-pt-schedule.app", depts: ["inpatient"] },
   aqua: { label: "Aqua", email: "aqua@cleo-pt-schedule.app", depts: ["aqua"] },
   others: { label: "Others", email: "others@cleo-pt-schedule.app", depts: null },   // every other department
+  // Outpatient statistics + the doctors-vs-sheet differences only (no comparison tab)
+  egy: { label: "egy", email: "egy@cleo-pt-schedule.app", depts: ["outpatient"], noCompare: true },
 };
