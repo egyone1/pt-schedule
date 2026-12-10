@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=46";
-import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=46";
+import { createStore, treatmentsOf } from "./store.js?v=47";
+import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=47";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -1806,7 +1806,7 @@ function renderManage() {
   el.innerHTML = `<div class="manage-grid">
     ${card("mDepts", "🎨", "الأقسام وألوانها", `${nDept} قسم. الدكتور بيتحط في قسمه من فوق عموده في تاب اليوم.`, "عدّل الأقسام")}
     ${card("mAcct", "👥", "حسابات الأقسام", `${made} حساب معمول. كل حساب بيشوف إحصائيات قسمه بس.`, "الحسابات والباسوردات")}
-    ${card("mDcode", "🔑", "كود الدكاترة", `الدكاترة بيكتبوه مرة واحدة عشان يشوفوا ويعدّلوا التشخيص والنوت. الكود دلوقتي: <b>${esc(doctorCode())}</b>`, "غيّر الكود")}
+    ${card("mDcode", "🔑", "كود الدكاترة", `التشخيص باين للكل، والكود للكتابة والتعديل بس. الكود دلوقتي: <b>${esc(doctorCode())}</b>`, "غيّر الكود")}
     ${card("mNotices", "📢", "الإعلانات", `${(s.notices || []).length} إعلان باين للدكاترة فوق الجدول.`, "اكتب / امسح إعلان")}
     ${card("mShowAll", s.showAll !== false ? "👁" : "🙈", "عرض الجدول للدكاترة", s.showAll !== false ? "دلوقتي: الجدول كله باين للكل." : "دلوقتي: كل دكتور بيختار اسمه ويشوف جدوله بس.", s.showAll !== false ? "خلّي كل دكتور يشوف جدوله بس" : "اعرض الجدول كله")}
     ${card("mSrc", "🔗", "لينك شيت السكرتارية", "لو الملف أو اللينك اتغير، حط الجديد هنا.", "عدّل اللينك")}
@@ -1863,7 +1863,7 @@ function watchDx() {
   });
 }
 const dxHTML = s => {
-  const x = s.pk && dxOk() && state.dx?.[s.pk];
+  const x = s.pk && state.dx?.[s.pk];
   if (!x || (!x.d && !x.n)) return "";
   return `<span class="dx">${x.n ? "📝 " : ""}${esc(x.d || "")}</span>`;
 };
@@ -1874,16 +1874,16 @@ const dxOk = () => state.admin || ls.get("dcode", "") === doctorCode();
 async function ensureDoctor() {
   if (!state.unsubDx) await watchDx();
   if (dxOk()) return true;
-  const d = await modal("🔑 كود الدكاترة", `<p style="font-size:13px;color:var(--text-2)">التشخيص والنوت للدكاترة. اكتب الكود مرة واحدة على الموبايل ده.</p>
+  const d = await modal("🔑 كود الدكاترة", `<p style="font-size:13px;color:var(--text-2)">كتابة وتعديل التشخيص والنوت للدكاترة بس. اكتب الكود مرة واحدة على الموبايل ده.</p>
     <input id="dcode" type="password" inputmode="numeric" autocomplete="off" placeholder="الكود">`, { ok: "دخول" });
   if (!d) return false;
   if (d.querySelector("#dcode").value.trim() !== doctorCode()) { toast("الكود غلط"); return false; }
-  ls.set("dcode", doctorCode()); toast("أهلاً ✓ التشخيصات ظاهرة على الموبايل ده");
+  ls.set("dcode", doctorCode()); toast("أهلاً ✓ تقدر تكتب وتعدّل من الموبايل ده");
   if (state.view === "today") renderToday();
   return true;
 }
 async function manageDoctorCode() {
-  const d = await modal("🔑 كود الدكاترة", `<p style="font-size:13px;color:var(--text-2)">الدكاترة بيكتبوه مرة واحدة على الموبايل عشان يشوفوا ويعدّلوا التشخيص والنوت. لو غيّرته، كل الموبايلات هتطلب الكود الجديد.</p>
+  const d = await modal("🔑 كود الدكاترة", `<p style="font-size:13px;color:var(--text-2)">الدكاترة بيكتبوه مرة واحدة على الموبايل عشان يكتبوا ويعدّلوا التشخيص والنوت (القراية للكل). لو غيّرته، كل الموبايلات هتطلب الكود الجديد.</p>
     <p>الكود دلوقتي: <b>${esc(doctorCode())}</b></p>
     <input id="newCode" inputmode="numeric" autocomplete="off" placeholder="الكود الجديد (4 حروف أو أرقام أو أكتر)">`, { ok: "احفظ" });
   if (!d) return;
@@ -1895,19 +1895,28 @@ const dxWhen = x => x?.at ? `${esc(x.by || "")} · ${arDate(x.at.slice(0, 10), {
 async function openPatient(key, id) {
   const doc = state.day?.doctors?.[key], s = doc?.sessions?.find(x => x.id === id);
   if (!s) return;
-  if (!(await ensureDoctor())) return;
+  if (!state.unsubDx) await watchDx();
   if (!s.pk) return toast("المريض ده لسه ملوش رقم في السيستم — هيتظبط مع تحديث الشيت الجاي");
   const cur = state.dx?.[s.pk] || {};
   const log = await state.store.getDxLog(s.pk).catch(() => []);
   const old = log.filter(x => x.d).reverse();
+  const history = old.length > 1 ? `<details style="margin-top:6px"><summary>التشخيصات اللي فاتت (${old.length})</summary>
+      <table class="mini"><tbody>${old.map(x => `<tr><td>${esc(x.d)}</td><td class="muted">${dxWhen(x)}</td></tr>`).join("")}</tbody></table></details>` : "";
+  if (!dxOk()) {                                   // reading is for everyone; writing needs the doctors' code
+    const r = await modal(`🩺 ${s.patient}`, `
+      <p class="hint">${esc(doc.name)} · <span dir="ltr">${fmtTime(toMin(s.start))} – ${fmtTime(toMin(s.end))}</span>${s.details ? " · " + esc(s.details) : ""}</p>
+      <p><b>التشخيص:</b> ${cur.d ? esc(cur.d) : '<span class="muted">مفيش</span>'}</p>
+      ${cur.n ? `<p class="ps-note"><b>نوت:</b> ${esc(cur.n)}</p>` : ""}
+      ${cur.at ? `<p class="hint">آخر تعديل: ${dxWhen(cur)}</p>` : ""}${history}`, { ok: "✏️ اكتب / عدّل", cancel: "تمام" });
+    if (!r || !(await ensureDoctor())) return;
+    return openPatient(key, id);
+  }
   const d = await modal(`🩺 ${s.patient}`, `
     <p class="hint">${esc(doc.name)} · <span dir="ltr">${fmtTime(toMin(s.start))} – ${fmtTime(toMin(s.end))}</span>${s.details ? " · " + esc(s.details) : ""}</p>
     <label class="field" style="display:block">التشخيص<input id="dxIn" list="dxList" value="${esc(cur.d || "")}" placeholder="اكتب التشخيص…" autocomplete="off" style="width:100%"></label>
     <datalist id="dxList">${dxSuggestions().map(x => `<option value="${esc(x)}">`).join("")}</datalist>
     <label class="field" style="display:block;margin-top:8px">نوت عن الحالة<textarea id="dxNote" rows="3" style="width:100%">${esc(cur.n || "")}</textarea></label>
-    ${cur.at ? `<p class="hint">آخر تعديل: ${dxWhen(cur)}</p>` : ""}
-    ${old.length > 1 ? `<details style="margin-top:6px"><summary>التشخيصات اللي فاتت (${old.length})</summary>
-      <table class="mini"><tbody>${old.map(x => `<tr><td>${esc(x.d)}</td><td class="muted">${dxWhen(x)}</td></tr>`).join("")}</tbody></table></details>` : ""}`,
+    ${cur.at ? `<p class="hint">آخر تعديل: ${dxWhen(cur)}</p>` : ""}${history}`,
     { ok: "احفظ" });
   if (!d) return;
   const dx = d.querySelector("#dxIn").value.trim(), note = d.querySelector("#dxNote").value.trim();
@@ -1918,7 +1927,7 @@ async function openPatient(key, id) {
 }
 // search a patient by name: diagnosis + note, read only
 async function searchPatients() {
-  if (!(await ensureDoctor())) return;
+  if (!state.unsubDx) await watchDx();
   const today = new Map();
   for (const d of doctorsOf(state.day || { doctors: {} })) for (const s of d.sessions || []) if (s.pk && !today.has(s.pk)) today.set(s.pk, s.patient);
   const shown = modal("🔍 بحث عن مريض", `<input id="psq" placeholder="اكتب اسم المريض…" autocomplete="off"><div id="psr" class="ps-res"></div>`, { ok: "تمام", cancel: "" });
