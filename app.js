@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=47";
-import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=47";
+import { createStore, treatmentsOf } from "./store.js?v=48";
+import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=48";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -200,7 +200,7 @@ async function editSource() {
   try { src = await state.store.getSource(); } catch (e) { console.error(e); }
   const failing = src.lastError && (!src.lastOkAt || src.lastErrorAt > src.lastOkAt);
   const d = await modal("لينك شيت السكرتارية",
-    `<p>لو السكرتارية غيّروا الملف أو اللينك، الزق اللينك الجديد هنا. الموقع هيكمّل منه من التحديث الجاي (9 الصبح · 3 العصر · 9 بالليل).</p>
+    `<p>لو السكرتارية غيّروا الملف أو اللينك، الزق اللينك الجديد هنا. الموقع هيكمّل منه من التحديث الجاي (كل ساعة من 8 الصبح، وكل نص ساعة من 2 الضهر لحد 9 بالليل).</p>
      <p style="font-size:13px">اللينك لازم يكون <b>Anyone with the link can view</b>، والشيت بنفس الشكل: تاب لكل يوم واسمه فيه رقم اليوم والشهر.</p>
      <label style="font-size:13px">اللينك:</label>
      <input id="srcUrl" dir="ltr" value="${esc(src.shareUrl || "")}" placeholder="https://....sharepoint.com/:x:/...">
@@ -295,9 +295,9 @@ function renderToday() {
   if (!day) {
     const early = state.dayPick === "today" && !state.override && cairoNow().hour < 11;   // the 9 AM job can run ~20 min late
     el.innerHTML = noticesHTML() + adminBar + dayTabs() + `<div class="empty"><div class="big">🗓️</div>
-      <h2>${early ? "جدول النهارده بيظهر الساعة 9 الصبح (ممكن يتأخر ربع ساعة)" : "مفيش جدول لليوم ده"}</h2>
-      <p>جدول اليوم بيظهر أوتوماتيك كل يوم الساعة <b>9 الصبح</b> من شيت السكرتارية، والـ Submit بيفتح الساعة <b>3 العصر</b>.<br>
-      الجدول بيتحدّث من الشيت <b>كل ساعة</b>، وتحديث الساعة <b>9 بالليل</b> هو النهائي، وكل يوم بيفضل مفتوح للدكاترة لحد <b>آخر الشهر</b> علشان اللي فاته يعمل Submit.</p></div>`;
+      <h2>${early ? "جدول النهارده بيظهر الساعة 8 الصبح (ممكن يتأخر ربع ساعة)" : "مفيش جدول لليوم ده"}</h2>
+      <p>جدول اليوم بيظهر أوتوماتيك كل يوم الساعة <b>8 الصبح</b> من شيت السكرتارية، والـ Submit بيفتح الساعة <b>3 العصر</b>.<br>
+      الجدول بيتحدّث من الشيت <b>كل ساعة</b> (ومن 2 الضهر لـ 9 بالليل <b>كل نص ساعة</b>)، وتحديث الساعة <b>9 بالليل</b> هو النهائي، وكل يوم بيفضل مفتوح للدكاترة لحد <b>آخر الشهر</b> علشان اللي فاته يعمل Submit.</p></div>`;
     bindAdminBar(); bindDayTabs(el);
     return;
   }
@@ -317,7 +317,7 @@ function renderToday() {
   const keep = { left: oldBoard?.scrollLeft, top: oldBoard?.scrollTop, y: window.scrollY };
 
   const statusLine = day.status === "open"
-    ? `مفتوح للدكاترة لحد آخر الشهر · تاب «${esc(day.sheet)}» · ${day.finalAt ? "<b>الجدول النهائي</b> (اتحدّث الساعة 9 بالليل)" : day.refreshedAt ? `آخر تحديث من الشيت ${new Date(day.refreshedAt).toLocaleTimeString("ar-EG-u-nu-latn", { timeZone: "Africa/Cairo", hour: "numeric", minute: "2-digit" })} · بيتحدّث كل ساعة لحد 9 بالليل` : "بيتحدّث من الشيت كل ساعة لحد 9 بالليل"}${submitLocked() ? " · الـ Submit من الساعة 3" : ""}`
+    ? `مفتوح للدكاترة لحد آخر الشهر · تاب «${esc(day.sheet)}» · ${day.finalAt ? "<b>الجدول النهائي</b> (اتحدّث الساعة 9 بالليل)" : day.refreshedAt ? `آخر تحديث من الشيت ${new Date(day.refreshedAt).toLocaleTimeString("ar-EG-u-nu-latn", { timeZone: "Africa/Cairo", hour: "numeric", minute: "2-digit" })} · بيتحدّث كل ساعة، ومن 2 الضهر كل نص ساعة لحد 9 بالليل` : "بيتحدّث من الشيت كل ساعة، ومن 2 الضهر كل نص ساعة لحد 9 بالليل"}${submitLocked() ? " · الـ Submit من الساعة 3" : ""}`
     : `<b style="color:var(--brand)">مقفول ✓</b>${day.autoClosed ? " (اتقفل أوتوماتيك)" : ""}`;
 
   el.innerHTML = `${noticesHTML()}${adminBar}

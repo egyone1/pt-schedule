@@ -398,8 +398,8 @@ def handle_refresh_request(db):
 
 def main():
     """Runs every hour; the Cairo hour decides what to do (or MODE=open|refresh|final|close):
-       9 AM-8 PM: create today's schedule if it isn't there yet, else bring it up to date
-                  with the sheet (once per hour) - a failed hour is simply redone next hour.
+       8 AM-8 PM: create today's schedule if it isn't there yet, else bring it up to date
+                  with the sheet (once per hour; every half hour from 2 PM) - a failed run is redone next time.
        9 PM:      read of the sheet for the final schedule, read again at 10 PM (late edits).
        any time:  a refresh the admin asked for on the site (private/refresh), within ~10 minutes.
        midnight:  close every day older than yesterday."""
@@ -411,7 +411,7 @@ def main():
                         sign_in(os.environ["FIREBASE_API_KEY"], os.environ["IMPORTER_EMAIL"], os.environ["IMPORTER_PASSWORD"]))
         if handle_refresh_request(db0):
             return
-        mode = "close" if now.hour in (0, 1) else "hourly" if 9 <= now.hour <= 20 else "final" if now.hour in (21, 22) else None
+        mode = "close" if now.hour in (0, 1) else "hourly" if 8 <= now.hour <= 20 else "final" if now.hour in (21, 22) else None
     if not mode:
         print("nothing to do at %s Cairo" % now.strftime("%H:%M"))
         return
@@ -442,6 +442,8 @@ def main():
     if done_key and live and live.get(done_key) and not os.environ.get("MODE"):
         # once an hour (GitHub may start two runs in one hour); "final" runs at 9 PM and again at 10 PM
         same = live[done_key][:13] == now.isoformat()[:13]
+        if same and mode == "refresh" and 14 <= now.hour <= 20:     # 2-9 PM (busy hours): every half hour
+            same = (int(live[done_key][14:16]) < 30) == (now.minute < 30)
         if same:
             print("%s for %s already done at %s - skipping" % (mode, date, live[done_key]))
             return

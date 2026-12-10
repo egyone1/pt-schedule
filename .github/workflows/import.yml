@@ -1,6 +1,6 @@
 name: Nightly schedule import
 
-# Every hour from 9 AM to 8 PM Cairo the schedule is created (first run) or brought up to date
+# Every hour from 8 AM to 8 PM Cairo (every half hour from 2 PM) the schedule is created (first run) or brought up to date
 # with the sheet; 9 PM is the last read (final schedule); just after midnight old days close.
 # Cron is in UTC: Cairo is UTC+3 in summer time and UTC+2 in winter, so the hourly range covers
 # both, and the script checks the Cairo hour and does each step only once.
@@ -9,7 +9,7 @@ name: Nightly schedule import
 # the Cairo hour what to do and exits in seconds when nothing is due. The crons below are only a backup.
 on:
   schedule:
-    - cron: "5 6-20 * * *"
+    - cron: "5 5-20 * * *"
     - cron: "35 18,19 * * *"
     - cron: "5 21,22 * * *"
   workflow_dispatch:
