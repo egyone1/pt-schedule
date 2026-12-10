@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=48";
-import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=48";
+import { createStore, treatmentsOf } from "./store.js?v=49";
+import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=49";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -310,7 +310,9 @@ function renderToday() {
     (state.meName2 && docs.find(d => d.key !== mine.key && idName(d.name) === idName(state.meName2))));
   const picked = [mine, mine2].filter(Boolean);
   // admin switch: whole schedule for everyone, or each doctor picks their own name(s) first
-  const showAll = state.admin || state.settings.showAll !== false;
+  const selfOnly = state.settings.showAll === false;
+  const asDoctor = state.admin && selfOnly && state.asDoctor;      // admin previews what a doctor sees
+  const showAll = (state.admin && !asDoctor) || !selfOnly;
   const visible = docs.filter(d => state.section === "all" || deptOf(d) === state.section);
   // keep the scroll position across re-renders
   const oldBoard = el.querySelector(".board");
@@ -321,6 +323,8 @@ function renderToday() {
     : `<b style="color:var(--brand)">مقفول ✓</b>${day.autoClosed ? " (اتقفل أوتوماتيك)" : ""}`;
 
   el.innerHTML = `${noticesHTML()}${adminBar}
+    ${state.admin && selfOnly ? `<div class="banner">🙈 الدكاترة دلوقتي كل واحد بيختار اسمه ويشوف جدوله بس — ${asDoctor ? "إنت شايف الصفحة <b>زي الدكتور</b> بالظبط." : "إنت كأدمن شايف الجدول كله."}
+      <button class="ghost" id="asDocBtn" style="margin-inline-start:8px">${asDoctor ? "↩ رجّعني للجدول كله" : "👁 شوف زي الدكتور"}</button></div>` : ""}
     ${day.status === "closed" && state.admin ? `<div class="banner">ده يوم مقفول — إنت بتعدّل كأدمن، والإحصائيات بتتحدّث لوحدها.</div>` : ""}
     <div class="toolbar">
       <div class="day-title">${dayTabs()}<h2>${arDate(day.date)}</h2><div class="sub">${statusLine}</div></div>
@@ -381,6 +385,7 @@ function renderToday() {
   el.querySelectorAll("[data-sec]").forEach(b => b.onclick = () => { state.section = b.dataset.sec; renderToday(); });
   el.querySelectorAll(".sess").forEach(b => bindPress(b, () => cycle(b.dataset.key, b.dataset.id), () => openPatient(b.dataset.key, b.dataset.id)));
   $("#psBtn")?.addEventListener("click", searchPatients);
+  $("#asDocBtn")?.addEventListener("click", () => { state.asDoctor = !state.asDoctor; renderToday(); });
   el.querySelectorAll(".ux").forEach(b => b.onclick = e => { e.stopPropagation(); setUnits(b.dataset.uxKey, b.dataset.uxId); });
   el.querySelectorAll("[data-goday]").forEach(b => b.onclick = () => { state.override = true; watchDay(b.dataset.goday); });
   el.querySelectorAll("[data-submit]").forEach(b => b.onclick = () => submit(b.dataset.submit));
@@ -456,7 +461,7 @@ async function setSub(name, value) {
 
 // open days of this month (not today / yesterday, they have their own tabs) where the picked doctor hasn't submitted
 function pendingHTML(picked) {
-  if (!picked.length || state.admin) return "";
+  if (!picked.length || (state.admin && !state.asDoctor)) return "";
   const t = cairoNow().date, y = addDays(t, -1), month = t.slice(0, 7);
   const names = picked.map(d => idName(d.name));
   const days = state.openDays.filter(d => d.date.startsWith(month) && d.date !== t && d.date !== y && d.date !== state.viewDate &&
@@ -1808,7 +1813,7 @@ function renderManage() {
     ${card("mAcct", "👥", "حسابات الأقسام", `${made} حساب معمول. كل حساب بيشوف إحصائيات قسمه بس.`, "الحسابات والباسوردات")}
     ${card("mDcode", "🔑", "كود الدكاترة", `التشخيص باين للكل، والكود للكتابة والتعديل بس. الكود دلوقتي: <b>${esc(doctorCode())}</b>`, "غيّر الكود")}
     ${card("mNotices", "📢", "الإعلانات", `${(s.notices || []).length} إعلان باين للدكاترة فوق الجدول.`, "اكتب / امسح إعلان")}
-    ${card("mShowAll", s.showAll !== false ? "👁" : "🙈", "عرض الجدول للدكاترة", s.showAll !== false ? "دلوقتي: الجدول كله باين للكل." : "دلوقتي: كل دكتور بيختار اسمه ويشوف جدوله بس.", s.showAll !== false ? "خلّي كل دكتور يشوف جدوله بس" : "اعرض الجدول كله")}
+    ${card("mShowAll", s.showAll !== false ? "👁" : "🙈", "عرض الجدول للدكاترة", s.showAll !== false ? "دلوقتي: الجدول كله باين للكل." : "دلوقتي: كل دكتور بيختار اسمه ويشوف جدوله بس. (إنت كأدمن بتشوف الكل، وفي «اليوم» زرار «شوف زي الدكتور».)", s.showAll !== false ? "خلّي كل دكتور يشوف جدوله بس" : "اعرض الجدول كله")}
     ${card("mSrc", "🔗", "لينك شيت السكرتارية", "لو الملف أو اللينك اتغير، حط الجديد هنا.", "عدّل اللينك")}
     ${card("mRefresh", "🔄", "حدّث من الشيت", `يقرا الشيت تاني لأي يوم في الشهر (خلال 5–10 دقايق). ${refreshStatus()}`, "حدّث")}
     ${card("mDelete", "🗑", "مسح داتا", "يمسح أيام من الجدول والإحصائيات. المسح مش بيرجع.", "مسح أيام")}
@@ -1823,7 +1828,8 @@ function renderManage() {
   el.querySelector("#mShowAll").onclick = async () => {
     const on = state.settings.showAll === false;
     await saveSettings({ showAll: on });
-    toast(on ? "الجدول كله بقى باين للكل" : "كل دكتور هيختار اسمه ويشوف جدوله بس");
+    state.asDoctor = !on;
+    toast(on ? "الجدول كله بقى باين للكل" : "كل دكتور هيختار اسمه ويشوف جدوله بس — افتح «اليوم» وهتلاقي زرار «شوف زي الدكتور»");
   };
 }
 
