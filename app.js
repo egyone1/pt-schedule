@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=45";
-import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=45";
+import { createStore, treatmentsOf } from "./store.js?v=46";
+import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=46";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -1806,7 +1806,7 @@ function renderManage() {
   el.innerHTML = `<div class="manage-grid">
     ${card("mDepts", "🎨", "الأقسام وألوانها", `${nDept} قسم. الدكتور بيتحط في قسمه من فوق عموده في تاب اليوم.`, "عدّل الأقسام")}
     ${card("mAcct", "👥", "حسابات الأقسام", `${made} حساب معمول. كل حساب بيشوف إحصائيات قسمه بس.`, "الحسابات والباسوردات")}
-    ${card("mDcode", "🔑", "كود الدكاترة", "الكود اللي الدكاترة بيكتبوه عشان يشوفوا ويعدّلوا التشخيص والنوت. لو غيّرته، كل الموبايلات هتطلب الجديد.", "غيّر الكود")}
+    ${card("mDcode", "🔑", "كود الدكاترة", `الدكاترة بيكتبوه مرة واحدة عشان يشوفوا ويعدّلوا التشخيص والنوت. الكود دلوقتي: <b>${esc(doctorCode())}</b>`, "غيّر الكود")}
     ${card("mNotices", "📢", "الإعلانات", `${(s.notices || []).length} إعلان باين للدكاترة فوق الجدول.`, "اكتب / امسح إعلان")}
     ${card("mShowAll", s.showAll !== false ? "👁" : "🙈", "عرض الجدول للدكاترة", s.showAll !== false ? "دلوقتي: الجدول كله باين للكل." : "دلوقتي: كل دكتور بيختار اسمه ويشوف جدوله بس.", s.showAll !== false ? "خلّي كل دكتور يشوف جدوله بس" : "اعرض الجدول كله")}
     ${card("mSrc", "🔗", "لينك شيت السكرتارية", "لو الملف أو اللينك اتغير، حط الجديد هنا.", "عدّل اللينك")}
@@ -1863,25 +1863,33 @@ function watchDx() {
   });
 }
 const dxHTML = s => {
-  const x = s.pk && state.dx?.[s.pk];
+  const x = s.pk && dxOk() && state.dx?.[s.pk];
   if (!x || (!x.d && !x.n)) return "";
   return `<span class="dx">${x.n ? "📝 " : ""}${esc(x.d || "")}</span>`;
 };
 const dxSuggestions = () => [...new Map(Object.values(state.dx || {}).filter(x => x.d).map(x => [x.d.trim().toLowerCase(), x.d.trim()])).values()].sort();
+// a simple doctors' code (the admin can change it): typed once on each phone, then the diagnoses show there
+const doctorCode = () => String(state.settings.doctorCode || "2027");
+const dxOk = () => state.admin || ls.get("dcode", "") === doctorCode();
 async function ensureDoctor() {
-  if (state.dx) return true;
-  if (state.admin) { await watchDx(); return !!state.dx; }
-  const d = await modal("🔑 كود الدكاترة", `<p style="font-size:13px;color:var(--text-2)">التشخيص والنوت للدكاترة بس. اكتب الكود مرة واحدة على الموبايل ده.</p>
+  if (!state.unsubDx) await watchDx();
+  if (dxOk()) return true;
+  const d = await modal("🔑 كود الدكاترة", `<p style="font-size:13px;color:var(--text-2)">التشخيص والنوت للدكاترة. اكتب الكود مرة واحدة على الموبايل ده.</p>
     <input id="dcode" type="password" inputmode="numeric" autocomplete="off" placeholder="الكود">`, { ok: "دخول" });
   if (!d) return false;
-  let ok = false;
-  try { ok = await state.store.doctorUnlock(d.querySelector("#dcode").value.trim()); }
-  catch (e) { console.error(e); toast(String(e.code || "").includes("admin-restricted") ? "الخاصية دي لسه متفعّلتش من Firebase" : "محصلش — جرّب تاني"); return false; }
-  if (!ok) { toast("الكود غلط"); return false; }
-  await watchDx();
-  if (!state.dx) { toast("محصلش — جرّب تاني"); return false; }
-  toast("أهلاً ✓ التشخيصات ظاهرة على الموبايل ده");
+  if (d.querySelector("#dcode").value.trim() !== doctorCode()) { toast("الكود غلط"); return false; }
+  ls.set("dcode", doctorCode()); toast("أهلاً ✓ التشخيصات ظاهرة على الموبايل ده");
+  if (state.view === "today") renderToday();
   return true;
+}
+async function manageDoctorCode() {
+  const d = await modal("🔑 كود الدكاترة", `<p style="font-size:13px;color:var(--text-2)">الدكاترة بيكتبوه مرة واحدة على الموبايل عشان يشوفوا ويعدّلوا التشخيص والنوت. لو غيّرته، كل الموبايلات هتطلب الكود الجديد.</p>
+    <p>الكود دلوقتي: <b>${esc(doctorCode())}</b></p>
+    <input id="newCode" inputmode="numeric" autocomplete="off" placeholder="الكود الجديد (4 حروف أو أرقام أو أكتر)">`, { ok: "احفظ" });
+  if (!d) return;
+  const code = d.querySelector("#newCode").value.trim();
+  if (code.length < 4) return toast("الكود لازم 4 حروف أو أرقام أو أكتر");
+  await saveSettings({ doctorCode: code }); toast("الكود اتغير ✓"); render();
 }
 const dxWhen = x => x?.at ? `${esc(x.by || "")} · ${arDate(x.at.slice(0, 10), { day: "numeric", month: "short", year: "numeric" })}` : "";
 async function openPatient(key, id) {
@@ -1940,17 +1948,6 @@ function bindPress(b, tap, long) {
   b.addEventListener("contextmenu", e => { e.preventDefault(); cancel(); if (!fired) { fired = true; long(); } });
   b.onclick = () => { if (fired) { fired = false; return; } tap(); };
 }
-async function manageDoctorCode() {
-  const cur = await state.store.getDoctorCode().catch(() => "");
-  const d = await modal("🔑 كود الدكاترة", `<p style="font-size:13px;color:var(--text-2)">الدكاترة بيكتبوه مرة واحدة على الموبايل عشان يشوفوا ويعدّلوا التشخيص والنوت. لو غيّرته، كل الموبايلات هتطلب الكود الجديد.</p>
-    <p>الكود دلوقتي: <b>${cur ? esc(cur) : "لسه متحطش"}</b></p>
-    <input id="newCode" inputmode="numeric" autocomplete="off" placeholder="الكود الجديد (4 حروف أو أرقام أو أكتر)">`, { ok: "احفظ" });
-  if (!d) return;
-  const code = d.querySelector("#newCode").value.trim();
-  if (code.length < 4) return toast("الكود لازم 4 حروف أو أرقام أو أكتر");
-  try { await state.store.setDoctorCode(code); toast("الكود اتغير ✓"); render(); } catch (e) { console.error(e); toast("محصلش — جرّب تاني"); }
-}
-
 /* ---------------- boot ---------------- */
 (async function boot() {
   state.store = await createStore();
@@ -1969,7 +1966,7 @@ async function manageDoctorCode() {
     if (!state.admin && ADMIN_VIEWS.includes(state.view)) { setView(can ? "stats" : "today"); return; }
     document.querySelector(".tabs").classList.toggle("solo", !can);
     if (state.viewer) state.rep.dept = "all";
-    if (user && (state.admin || user.anon)) watchDx(); else { if (state.unsubDx) { state.unsubDx(); state.unsubDx = null; } state.dx = null; }
+    if (!state.unsubDx) watchDx();
     if (can && !state.unsubStats) {
       state.unsubStats = state.store.onStats(st => { state.stats = st; if (state.view !== "today") render(); else renderToday(); });
     }

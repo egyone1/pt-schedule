@@ -13,13 +13,6 @@ service cloud.firestore {
         && request.auth.uid in get(/databases/$(database)/documents/settings/departments).data.get('viewerUids', []);
     }
 
-    // doctors: a device that typed the doctors' code (private/doctorCode); a new code locks every device again
-    function isDoctor() {
-      return request.auth != null
-        && get(/databases/$(database)/documents/doctorAccess/$(request.auth.uid)).data.code
-           == get(/databases/$(database)/documents/private/doctorCode).data.code;
-    }
-
     // one document per day, created by the 9 PM import
     match /days/{date} {
       allow read: if true;
@@ -54,23 +47,15 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
-    // a device saves the code it was given; only the right code is accepted
-    match /doctorAccess/{uid} {
-      allow read: if request.auth != null && request.auth.uid == uid;
-      allow create, update: if request.auth != null && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['code', 'at'])
-        && request.resource.data.code == get(/databases/$(database)/documents/private/doctorCode).data.code;
-    }
-
-    // diagnoses + notes, one field per patient key; doctors change one patient at a time
+    // diagnoses + notes, one field per patient key: anyone with the link sees them; a change touches one patient
     match /dx/{doc} {
-      allow read: if isAdmin() || isDoctor();
-      allow create: if isAdmin() || isDoctor();
-      allow update: if isAdmin() || (isDoctor() && request.resource.data.diff(resource.data).affectedKeys().size() == 1);
+      allow read: if true;
+      allow create: if true;
+      allow update: if isAdmin() || request.resource.data.diff(resource.data).affectedKeys().size() == 1;
     }
     // every change of a patient's diagnosis, with the date and who wrote it
     match /dxlog/{pk} {
-      allow read, write: if isAdmin() || isDoctor();
+      allow read, write: if true;
     }
 
     // per-day totals for the statistics / analysis tabs

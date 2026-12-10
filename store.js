@@ -1,5 +1,5 @@
 // Data layer: Firebase (live) or localStorage (demo, when config.js has no apiKey).
-import { firebaseConfig } from "./config.js?v=45";
+import { firebaseConfig } from "./config.js?v=46";
 
 // Treatment codes the secretaries write in a booking ("mt+es+us", "mt*2", "hot mgt") -> one name each.
 // Keep in step with importer/codes.py (same list, same rules).
@@ -221,7 +221,7 @@ async function demoStore() {
     demo: true,
     onAuth: cb => { authSubs.add(cb); cb(user); return () => authSubs.delete(cb); },
     async doctorUnlock(code) { const ok = String(code) === String(data.doctorCode || "demo"); if (ok) { data.doctorOk = true; save(); } return ok; },
-    onDx: (cb, err) => sub(() => (user && user.email.startsWith("admin")) || data.doctorOk ? cb(clone(data.dx || {})) : err && err({ code: "permission-denied" })),
+    onDx: cb => sub(() => cb(clone(data.dx || {}))),
     async saveDx(pk, entry) { (data.dx ||= {})[pk] = entry; ((data.dxlog ||= {})[pk] ||= []).push(entry); save(); },
     getDxLog: async pk => clone((data.dxlog || {})[pk] || []),
     getDoctorCode: async () => data.doctorCode || "demo",
