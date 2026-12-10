@@ -230,16 +230,75 @@ def remember_subs(db, doctors):
             d["sub"] = official[k]
 
 
+def reg_name_key(n):
+    """the patients register's name key (nameKey in app.js): alef / taa marbuta / yaa / tatweel, no digits"""
+    n = re.sub("[أإآ]", "ا", str(n or "")).replace("ة", "ه").replace("ى", "ي").replace("ـ", "")
+    n = re.sub(r"[^a-z0-9؀-ۿ]+", " ", n.lower()).strip()
+    return re.sub(r"\s+", " ", re.sub(r"[0-9]+", " ", n)).strip()
+
+
+_PKEYS = {}
+
+
+def patient_keys(db):
+    """private/pkeys: a random key per patient (by phone, or by name when there is no phone). The key goes on
+    each session in days/ so the site can show the diagnosis to the doctors without the phone number."""
+    if "doc" not in _PKEYS:
+        _PKEYS["doc"] = db.get("private/pkeys") or {}
+        for k in ("byPhone", "byName", "amb"):
+            _PKEYS["doc"].setdefault(k, {})
+    return _PKEYS["doc"]
+
+
+def _new_pk():
+    import secrets
+    return secrets.token_urlsafe(6).replace("-", "x").replace("_", "y")
+
+
+def assign_pkeys(m, sessions_with_phone):
+    """sessions_with_phone: [(session, phone)] in time order -> sets session["pk"]; returns True if m changed"""
+    changed = False
+    for s, ph in sessions_with_phone:
+        nk = reg_name_key(s.get("patient"))
+        if ph:
+            pk = m["byPhone"].get(ph)
+            if not pk:
+                pk = m["byPhone"][ph] = _new_pk(); changed = True
+            if nk:
+                cur = m["byName"].get(nk)
+                if cur is None:
+                    m["byName"][nk] = pk; changed = True
+                elif cur and cur != pk:                 # the same name with another phone: no longer one patient
+                    m["byName"][nk] = ""; changed = True
+        elif nk:
+            pk = m["byName"].get(nk) or m["amb"].get(nk)
+            if not pk:
+                pk = m["amb"][nk] = _new_pk(); changed = True
+        else:
+            continue
+        s["pk"] = pk
+    return changed
+
+
 def take_phones(db, date, doctors):
     """Patients' phone numbers never go in days/ (anyone can read a day): they are taken off the sessions
-    here and kept in phones/{date} (admin + importer only) for the patients register."""
-    by_id = {}
+    here and kept in phones/{date} (admin + importer only) for the patients register. Each session gets
+    the patient's random key (pk) instead."""
+    by_id, pairs = {}, []
     for d in (doctors.values() if isinstance(doctors, dict) else doctors):
         for s in d.get("sessions", []):
             ph = s.pop("phone", "")
             if ph:
                 by_id[s["id"]] = ph
+            pairs.append((s, ph))
     _safe(lambda: db.set("phones/" + date, {"date": date, "byId": by_id}))
+    try:
+        m = patient_keys(db)
+        pairs.sort(key=lambda x: x[1] == "")             # phones first: a name-only booking can join its phone
+        if assign_pkeys(m, pairs):
+            db.set("private/pkeys", m)
+    except Exception as e:                               # the day still imports without the keys
+        print("patient keys failed:", e)
     return by_id
 
 

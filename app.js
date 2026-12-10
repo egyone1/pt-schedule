@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=44";
-import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=44";
+import { createStore, treatmentsOf } from "./store.js?v=45";
+import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=45";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -246,7 +246,7 @@ function sessHTML(doc, s, top, height, ctl = state.admin, lane = null) {
   const two = label ? `<span class="x2 ${review ? "rev" : ""} ${u === 1 && !review ? "one" : ""} ${can ? "ux" : ""}" ${can ? `role="button" data-ux-key="${esc(doc.key)}" data-ux-id="${esc(s.id)}"` : ""} title="${tip}${can ? " · دوس للتغيير" : ""}">${label}</span>` : "";
   return `<button class="sess s${s.status || 0}${locked}${lane && lane.lns > 1 ? " lane" : ""}" data-key="${esc(doc.key)}" data-id="${esc(s.id)}" ${style}
     title="${esc(s.patient)} — ${esc(s.details)}">
-    <span class="mark" aria-hidden="true"></span>${two}<span class="p">${regBadge(state.day?.date, s.id)}${esc(s.patient)}</span>
+    <span class="mark" aria-hidden="true"></span>${two}<span class="p">${regBadge(state.day?.date, s.id)}${esc(s.patient)}</span>${dxHTML(s)}
     <span class="t">${fmtTime(toMin(s.start))} – ${fmtTime(toMin(s.end))}</span>
     ${s.details ? `<span class="d">${esc(s.details)}</span>` : ""}</button>`;
 }
@@ -329,6 +329,7 @@ function renderToday() {
         <div class="bar"><i style="width:${docs.length ? submitted / docs.length * 100 : 0}%"></i></div>
       </div>
       <div class="spacer"></div>
+      <button class="ghost" id="psBtn" title="ابحث عن مريض وشوف تشخيصه والنوت">🔍 بحث عن مريض</button>
       <label class="field">أنا:
         <select id="meSel"><option value="">${showAll ? "كل الدكاترة" : "اختار اسمك…"}</option>
           ${docs.map(d => `<option value="${esc(d.key)}" ${mine && mine.key === d.key ? "selected" : ""}>${esc(d.name)} · ${esc(deptOf(d))}</option>`).join("")}
@@ -378,7 +379,8 @@ function renderToday() {
   el.querySelectorAll("[data-dept]").forEach(s => s.onchange = () => assignDept(s.dataset.dept, s.value, s.dataset.akey));
   el.querySelectorAll("[data-subsel]").forEach(s => s.onchange = () => setSub(s.dataset.subsel, s.value));
   el.querySelectorAll("[data-sec]").forEach(b => b.onclick = () => { state.section = b.dataset.sec; renderToday(); });
-  el.querySelectorAll(".sess").forEach(b => b.onclick = () => cycle(b.dataset.key, b.dataset.id));
+  el.querySelectorAll(".sess").forEach(b => bindPress(b, () => cycle(b.dataset.key, b.dataset.id), () => openPatient(b.dataset.key, b.dataset.id)));
+  $("#psBtn")?.addEventListener("click", searchPatients);
   el.querySelectorAll(".ux").forEach(b => b.onclick = e => { e.stopPropagation(); setUnits(b.dataset.uxKey, b.dataset.uxId); });
   el.querySelectorAll("[data-goday]").forEach(b => b.onclick = () => { state.override = true; watchDay(b.dataset.goday); });
   el.querySelectorAll("[data-submit]").forEach(b => b.onclick = () => submit(b.dataset.submit));
@@ -1327,8 +1329,10 @@ function buildReg() {
       cycles[cycles.length - 1].max = n;
     });
     const name = e.name || Object.entries(p.names).sort((a, b) => b[1] - a[1])[0]?.[0] || p.pid.replace(/^[pn]_?/, "");
+    const pks = [...new Set(p.visits.map(v => v.s.pk).filter(Boolean))];
+    const dx = pks.map(k => state.dx?.[k]).filter(Boolean).sort((a, b) => String(b.at).localeCompare(String(a.at)))[0];
     const last = p.visits[p.visits.length - 1];
-    return Object.assign(p, { name: String(name).replace(/\s+/g, " ").trim(), phone: e.phone || p.phone, diagnosis: e.diagnosis || "", note: e.note || "",
+    return Object.assign(p, { name: String(name).replace(/\s+/g, " ").trim(), phone: e.phone || p.phone, diagnosis: dx ? dx.d || "" : e.diagnosis || "", note: dx ? dx.n || "" : e.note || "", pks,
       before, total: n, cyc, days, cycles, starts, renewed: e.renewed || {}, last, first: p.visits[0], merged: Object.keys(P).filter(k => P[k].merge === p.pid) });
   });
   const byPid = Object.fromEntries(list.map(p => [p.pid, p]));
@@ -1437,10 +1441,10 @@ async function editPatient(pid) {
     `<div class="reg-form">
        <label>الاسم<input id="pName" value="${esc(e.name || p.name)}"></label>
        <label>التليفون<input id="pPhone" dir="ltr" inputmode="tel" value="${esc(e.phone || p.phone)}"></label>
-       <label class="wide">التشخيص<input id="pDiag" value="${esc(e.diagnosis || "")}" placeholder="مثلاً: Lt knee OA / CVA Rt hemiplegia"></label>
+       <label class="wide">التشخيص<input id="pDiag" value="${esc(p.diagnosis || "")}" placeholder="مثلاً: Lt knee OA / CVA Rt hemiplegia"></label>
        <label>زيارات من الموافقة الحالية قبل ${shortDate(regFrom())}<input id="pBefore" type="number" min="0" max="${RENEW_EVERY - 1}" value="${p.before || 0}"></label>
        <label>ادمجه مع (تليفون أو اسم المريض التاني)<input id="pMerge" placeholder="لو نفس المريض متسجّل مرتين"></label>
-       <label class="wide">ملاحظة<input id="pNote" value="${esc(e.note || "")}"></label>
+       <label class="wide">ملاحظة (نوت الدكاترة)<input id="pNote" value="${esc(p.note || "")}"></label>
      </div>
      <p style="margin:8px 0 4px"><b>الزيارة دلوقتي: ${p.total} من ${RENEW_EVERY}</b>${p.cyc ? ` · الموافقة بدأت ${shortDate(p.cyc)}` : ""} · فاضل ${leftOf(p.total)} <small class="muted">(كذا جلسة في نفس اليوم = زيارة واحدة · العلاج لو اتغير بوضوح بتبدأ موافقة جديدة لوحدها، ولو مش مظبوط علّم أو شيل «موافقة جديدة من هنا»)</small></p>
      <div style="margin:4px 0 8px">${renewRows.join("")}</div>
@@ -1463,6 +1467,10 @@ async function editPatient(pid) {
     const hits = list.filter(x => x.pid !== pid && ((mp && x.phone === mp) || (!mp && nameKey(x.name) === mk)));
     if (hits.length !== 1) { toast(hits.length ? `فيه ${hits.length} مرضى بالاسم ده — اكتب التليفون` : "ملقتش المريض التاني — اكتب تليفونه أو اسمه زي ما هو"); return; }
     patch.merge = hits[0].pid;                       // this record's visits go to the other one
+  }
+  if ((patch.diagnosis !== (p.diagnosis || "") || patch.note !== (p.note || "")) && p.pks?.length) {   // the doctors see the same diagnosis
+    const entry = { d: patch.diagnosis, n: patch.note, nm: p.name, at: new Date().toISOString(), by: "الأدمن" };
+    try { for (const k of p.pks) await state.store.saveDx(k, entry); } catch (err) { console.error(err); toast("التشخيص ماتحفظش عند الدكاترة — جرّب تاني"); }
   }
   try { await state.store.savePatient(pid, patch); toast(patch.merge ? `اتدمج مع ${hits0name(patch.merge)} ✓` : "اتحفظ ✓"); }
   catch (err) { console.error(err); toast("محصلش حفظ — جرّب تاني"); }
@@ -1798,6 +1806,7 @@ function renderManage() {
   el.innerHTML = `<div class="manage-grid">
     ${card("mDepts", "🎨", "الأقسام وألوانها", `${nDept} قسم. الدكتور بيتحط في قسمه من فوق عموده في تاب اليوم.`, "عدّل الأقسام")}
     ${card("mAcct", "👥", "حسابات الأقسام", `${made} حساب معمول. كل حساب بيشوف إحصائيات قسمه بس.`, "الحسابات والباسوردات")}
+    ${card("mDcode", "🔑", "كود الدكاترة", "الكود اللي الدكاترة بيكتبوه عشان يشوفوا ويعدّلوا التشخيص والنوت. لو غيّرته، كل الموبايلات هتطلب الجديد.", "غيّر الكود")}
     ${card("mNotices", "📢", "الإعلانات", `${(s.notices || []).length} إعلان باين للدكاترة فوق الجدول.`, "اكتب / امسح إعلان")}
     ${card("mShowAll", s.showAll !== false ? "👁" : "🙈", "عرض الجدول للدكاترة", s.showAll !== false ? "دلوقتي: الجدول كله باين للكل." : "دلوقتي: كل دكتور بيختار اسمه ويشوف جدوله بس.", s.showAll !== false ? "خلّي كل دكتور يشوف جدوله بس" : "اعرض الجدول كله")}
     ${card("mSrc", "🔗", "لينك شيت السكرتارية", "لو الملف أو اللينك اتغير، حط الجديد هنا.", "عدّل اللينك")}
@@ -1807,6 +1816,7 @@ function renderManage() {
   el.querySelector("#mDepts").onclick = manageDepts;
   el.querySelector("#mAcct").onclick = manageAccounts;
   el.querySelector("#mNotices").onclick = manageNotices;
+  el.querySelector("#mDcode").onclick = manageDoctorCode;
   el.querySelector("#mSrc").onclick = editSource;
   el.querySelector("#mRefresh").onclick = askRefresh;
   el.querySelector("#mDelete").onclick = deleteData;
@@ -1839,6 +1849,108 @@ function addTopBars() {
   addEventListener("resize", hdr); hdr();
 }
 
+/* ---------------- diagnoses + notes (doctors with the code, and the admin) ---------------- */
+// the patient's key (pk) comes from the importer on each session; the phone never reaches this page
+function watchDx() {
+  if (state.unsubDx) { state.unsubDx(); state.unsubDx = null; }
+  return new Promise(res => {
+    let first = true;
+    const done = () => { if (first) { first = false; res(); } };
+    state.unsubDx = state.store.onDx(d => {
+      state.dx = d; reg.data = null; done();
+      if (state.view === "today") renderToday(); else if (["patients", "renewals", "absence", "charts"].includes(state.view)) render();
+    }, () => { state.dx = null; done(); });
+  });
+}
+const dxHTML = s => {
+  const x = s.pk && state.dx?.[s.pk];
+  if (!x || (!x.d && !x.n)) return "";
+  return `<span class="dx">${x.n ? "📝 " : ""}${esc(x.d || "")}</span>`;
+};
+const dxSuggestions = () => [...new Map(Object.values(state.dx || {}).filter(x => x.d).map(x => [x.d.trim().toLowerCase(), x.d.trim()])).values()].sort();
+async function ensureDoctor() {
+  if (state.dx) return true;
+  if (state.admin) { await watchDx(); return !!state.dx; }
+  const d = await modal("🔑 كود الدكاترة", `<p style="font-size:13px;color:var(--text-2)">التشخيص والنوت للدكاترة بس. اكتب الكود مرة واحدة على الموبايل ده.</p>
+    <input id="dcode" type="password" inputmode="numeric" autocomplete="off" placeholder="الكود">`, { ok: "دخول" });
+  if (!d) return false;
+  let ok = false;
+  try { ok = await state.store.doctorUnlock(d.querySelector("#dcode").value.trim()); }
+  catch (e) { console.error(e); toast(String(e.code || "").includes("admin-restricted") ? "الخاصية دي لسه متفعّلتش من Firebase" : "محصلش — جرّب تاني"); return false; }
+  if (!ok) { toast("الكود غلط"); return false; }
+  await watchDx();
+  if (!state.dx) { toast("محصلش — جرّب تاني"); return false; }
+  toast("أهلاً ✓ التشخيصات ظاهرة على الموبايل ده");
+  return true;
+}
+const dxWhen = x => x?.at ? `${esc(x.by || "")} · ${arDate(x.at.slice(0, 10), { day: "numeric", month: "short", year: "numeric" })}` : "";
+async function openPatient(key, id) {
+  const doc = state.day?.doctors?.[key], s = doc?.sessions?.find(x => x.id === id);
+  if (!s) return;
+  if (!(await ensureDoctor())) return;
+  if (!s.pk) return toast("المريض ده لسه ملوش رقم في السيستم — هيتظبط مع تحديث الشيت الجاي");
+  const cur = state.dx?.[s.pk] || {};
+  const log = await state.store.getDxLog(s.pk).catch(() => []);
+  const old = log.filter(x => x.d).reverse();
+  const d = await modal(`🩺 ${s.patient}`, `
+    <p class="hint">${esc(doc.name)} · <span dir="ltr">${fmtTime(toMin(s.start))} – ${fmtTime(toMin(s.end))}</span>${s.details ? " · " + esc(s.details) : ""}</p>
+    <label class="field" style="display:block">التشخيص<input id="dxIn" list="dxList" value="${esc(cur.d || "")}" placeholder="اكتب التشخيص…" autocomplete="off" style="width:100%"></label>
+    <datalist id="dxList">${dxSuggestions().map(x => `<option value="${esc(x)}">`).join("")}</datalist>
+    <label class="field" style="display:block;margin-top:8px">نوت عن الحالة<textarea id="dxNote" rows="3" style="width:100%">${esc(cur.n || "")}</textarea></label>
+    ${cur.at ? `<p class="hint">آخر تعديل: ${dxWhen(cur)}</p>` : ""}
+    ${old.length > 1 ? `<details style="margin-top:6px"><summary>التشخيصات اللي فاتت (${old.length})</summary>
+      <table class="mini"><tbody>${old.map(x => `<tr><td>${esc(x.d)}</td><td class="muted">${dxWhen(x)}</td></tr>`).join("")}</tbody></table></details>` : ""}`,
+    { ok: "احفظ" });
+  if (!d) return;
+  const dx = d.querySelector("#dxIn").value.trim(), note = d.querySelector("#dxNote").value.trim();
+  if (dx === (cur.d || "") && note === (cur.n || "")) return;
+  const entry = { d: dx, n: note, nm: s.patient, at: new Date().toISOString(), by: state.admin ? "الأدمن" : (state.meName || doc.name) };
+  try { await state.store.saveDx(s.pk, entry); toast("اتحفظ ✓"); }
+  catch (e) { console.error(e); toast("محصلش الحفظ — جرّب تاني"); }
+}
+// search a patient by name: diagnosis + note, read only
+async function searchPatients() {
+  if (!(await ensureDoctor())) return;
+  const today = new Map();
+  for (const d of doctorsOf(state.day || { doctors: {} })) for (const s of d.sessions || []) if (s.pk && !today.has(s.pk)) today.set(s.pk, s.patient);
+  const shown = modal("🔍 بحث عن مريض", `<input id="psq" placeholder="اكتب اسم المريض…" autocomplete="off"><div id="psr" class="ps-res"></div>`, { ok: "تمام", cancel: "" });
+  const dlg = $("#modal"), q = dlg.querySelector("#psq"), out = dlg.querySelector("#psr");
+  const run = () => {
+    const k = nameKey(q.value);
+    if (k.length < 2) { out.innerHTML = `<p class="muted">اكتب حرفين أو أكتر من الاسم.</p>`; return; }
+    const hits = new Map();
+    for (const [pk, x] of Object.entries(state.dx || {})) if (x.nm && nameKey(x.nm).includes(k)) hits.set(pk, { nm: x.nm, x });
+    for (const [pk, nm] of today) if (!hits.has(pk) && nameKey(nm).includes(k)) hits.set(pk, { nm, x: null });
+    const list = [...hits.values()].sort((a, b) => a.nm.localeCompare(b.nm, "ar")).slice(0, 40);
+    out.innerHTML = list.length ? list.map(({ nm, x }) => `<div class="ps-item"><b>${esc(nm)}</b>
+        <div>${x?.d ? `🩺 ${esc(x.d)}` : `<span class="muted">مفيش تشخيص</span>`}</div>
+        ${x?.n ? `<div class="ps-note">📝 ${esc(x.n)}</div>` : ""}${x?.at ? `<small class="muted">${dxWhen(x)}</small>` : ""}</div>`).join("")
+      : `<p class="muted">ملقتش مريض بالاسم ده.</p>`;
+  };
+  q.oninput = run; run(); setTimeout(() => q.focus(), 50);
+  await shown;
+}
+// tap = mark (as before); long press or right click = the patient's details
+function bindPress(b, tap, long) {
+  let t = null, fired = false, sx = 0, sy = 0;
+  const cancel = () => clearTimeout(t);
+  b.addEventListener("pointerdown", e => { fired = false; sx = e.clientX; sy = e.clientY; cancel(); t = setTimeout(() => { fired = true; long(); }, 550); });
+  b.addEventListener("pointerup", cancel); b.addEventListener("pointerleave", cancel); b.addEventListener("pointercancel", cancel);
+  b.addEventListener("pointermove", e => { if (Math.abs(e.clientX - sx) + Math.abs(e.clientY - sy) > 10) cancel(); });
+  b.addEventListener("contextmenu", e => { e.preventDefault(); cancel(); if (!fired) { fired = true; long(); } });
+  b.onclick = () => { if (fired) { fired = false; return; } tap(); };
+}
+async function manageDoctorCode() {
+  const cur = await state.store.getDoctorCode().catch(() => "");
+  const d = await modal("🔑 كود الدكاترة", `<p style="font-size:13px;color:var(--text-2)">الدكاترة بيكتبوه مرة واحدة على الموبايل عشان يشوفوا ويعدّلوا التشخيص والنوت. لو غيّرته، كل الموبايلات هتطلب الكود الجديد.</p>
+    <p>الكود دلوقتي: <b>${cur ? esc(cur) : "لسه متحطش"}</b></p>
+    <input id="newCode" inputmode="numeric" autocomplete="off" placeholder="الكود الجديد (4 حروف أو أرقام أو أكتر)">`, { ok: "احفظ" });
+  if (!d) return;
+  const code = d.querySelector("#newCode").value.trim();
+  if (code.length < 4) return toast("الكود لازم 4 حروف أو أرقام أو أكتر");
+  try { await state.store.setDoctorCode(code); toast("الكود اتغير ✓"); render(); } catch (e) { console.error(e); toast("محصلش — جرّب تاني"); }
+}
+
 /* ---------------- boot ---------------- */
 (async function boot() {
   state.store = await createStore();
@@ -1857,6 +1969,7 @@ function addTopBars() {
     if (!state.admin && ADMIN_VIEWS.includes(state.view)) { setView(can ? "stats" : "today"); return; }
     document.querySelector(".tabs").classList.toggle("solo", !can);
     if (state.viewer) state.rep.dept = "all";
+    if (user && (state.admin || user.anon)) watchDx(); else { if (state.unsubDx) { state.unsubDx(); state.unsubDx = null; } state.dx = null; }
     if (can && !state.unsubStats) {
       state.unsubStats = state.store.onStats(st => { state.stats = st; if (state.view !== "today") render(); else renderToday(); });
     }

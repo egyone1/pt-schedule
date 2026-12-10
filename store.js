@@ -1,5 +1,5 @@
 // Data layer: Firebase (live) or localStorage (demo, when config.js has no apiKey).
-import { firebaseConfig } from "./config.js?v=44";
+import { firebaseConfig } from "./config.js?v=45";
 
 // Treatment codes the secretaries write in a booking ("mt+es+us", "mt*2", "hot mgt") -> one name each.
 // Keep in step with importer/codes.py (same list, same rules).
@@ -94,7 +94,24 @@ async function firebaseStore() {
 
   return {
     demo: false,
-    onAuth: cb => au.onAuthStateChanged(auth, u => cb(u ? { email: u.email, uid: u.uid } : null)),
+    onAuth: cb => au.onAuthStateChanged(auth, u => cb(u ? { email: u.email, uid: u.uid, anon: u.isAnonymous } : null)),
+    // doctors: the code (kept in private/doctorCode) opens the diagnoses on this device; a new code locks every device again
+    async doctorUnlock(code) {
+      if (!auth.currentUser) await au.signInAnonymously(auth);
+      try { await fs.setDoc(fs.doc(db, "doctorAccess", auth.currentUser.uid), { code: String(code), at: nowIso() }); return true; }
+      catch (e) { console.warn(e); return false; }
+    },
+    // diagnoses + notes: one document, a field per patient key (pk) - one read for the whole schedule
+    onDx: (cb, err) => fs.onSnapshot(fs.doc(db, "dx", "all"), s => cb(s.exists() ? s.data() : {}), e => err && err(e)),
+    async saveDx(pk, entry) {
+      const ref = fs.doc(db, "dx", "all");
+      try { await fs.updateDoc(ref, new fs.FieldPath(pk), entry); }
+      catch (e) { if (e.code === "not-found") await fs.setDoc(ref, { [pk]: entry }); else throw e; }
+      await fs.setDoc(fs.doc(db, "dxlog", pk), { items: fs.arrayUnion(entry) }, { merge: true });
+    },
+    getDxLog: async pk => { const x = await fs.getDoc(fs.doc(db, "dxlog", pk)); return x.exists() ? x.data().items || [] : []; },
+    getDoctorCode: async () => { const x = await fs.getDoc(fs.doc(db, "private", "doctorCode")); return x.exists() ? x.data().code || "" : ""; },
+    setDoctorCode: code => fs.setDoc(fs.doc(db, "private", "doctorCode"), { code: String(code), at: nowIso() }),
     login: (email, pw) => au.signInWithEmailAndPassword(auth, email, pw),
     logout: () => au.signOut(auth),
     // department accounts, made by the admin through a second app instance (the admin stays signed in)
@@ -203,6 +220,12 @@ async function demoStore() {
   return {
     demo: true,
     onAuth: cb => { authSubs.add(cb); cb(user); return () => authSubs.delete(cb); },
+    async doctorUnlock(code) { const ok = String(code) === String(data.doctorCode || "demo"); if (ok) { data.doctorOk = true; save(); } return ok; },
+    onDx: (cb, err) => sub(() => (user && user.email.startsWith("admin")) || data.doctorOk ? cb(clone(data.dx || {})) : err && err({ code: "permission-denied" })),
+    async saveDx(pk, entry) { (data.dx ||= {})[pk] = entry; ((data.dxlog ||= {})[pk] ||= []).push(entry); save(); },
+    getDxLog: async pk => clone((data.dxlog || {})[pk] || []),
+    getDoctorCode: async () => data.doctorCode || "demo",
+    async setDoctorCode(code) { data.doctorCode = String(code); data.doctorOk = false; save(); },
     login: async (email, pw) => {
       if (pw !== (pws[email] || "demo")) throw new Error("wrong");
       user = { email, uid: "demo-" + email }; authSubs.forEach(f => f(user));
