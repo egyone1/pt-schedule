@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=50";
-import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=50";
+import { createStore, treatmentsOf } from "./store.js?v=51";
+import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=51";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -362,7 +362,13 @@ function renderToday() {
 
   const board = el.querySelector(".board");
   // a short box can't fit a two-line name + the diagnosis: keep the name on one line there
-  board?.querySelectorAll(".sess .dx").forEach(x => { const b = x.closest(".sess"); if (x.getBoundingClientRect().bottom > b.getBoundingClientRect().bottom - 2) b.classList.add("tight"); });
+  // the diagnosis gets all the room the box has (up to 4 lines); time + details below it give way
+  board?.querySelectorAll(".sess .dx").forEach(x => {
+    const b = x.closest(".sess"), lh = parseFloat(getComputedStyle(x).lineHeight) || 14;
+    const room = () => Math.floor((b.getBoundingClientRect().bottom - 3 - x.getBoundingClientRect().top) / lh);
+    if (room() < 1) b.classList.add("tight");
+    x.style.webkitLineClamp = x.style.lineClamp = String(Math.max(1, Math.min(4, room())));
+  });
   if (board && keep.left != null) { board.scrollLeft = keep.left; board.scrollTop = keep.top; }
   if (keep.y) window.scrollTo(0, keep.y);
 
@@ -1873,7 +1879,7 @@ function watchDx() {
 const dxHTML = s => {
   const x = s.pk && state.dx?.[s.pk];
   if (!x || (!x.d && !x.n)) return "";
-  return `<span class="dx" dir="auto">${esc(x.d || "")}${x.n ? " 📝" : ""}</span>`;
+  return `<span class="dx" dir="auto" title="${esc(x.d || "")}">${esc(x.d || "")}${x.n ? " 📝" : ""}</span>`;
 };
 const dxSuggestions = () => [...new Map(Object.values(state.dx || {}).filter(x => x.d).map(x => [x.d.trim().toLowerCase(), x.d.trim()])).values()].sort();
 // a simple doctors' code (the admin can change it): typed once on each phone, then the diagnoses show there
