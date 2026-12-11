@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=49";
-import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=49";
+import { createStore, treatmentsOf } from "./store.js?v=50";
+import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=50";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -361,6 +361,8 @@ function renderToday() {
           <p>لو بتشتغل في عمودين (زي قسمين مختلفين) اختار الاسم التاني من «+ اسم تاني».</p></div>`}`;
 
   const board = el.querySelector(".board");
+  // a short box can't fit a two-line name + the diagnosis: keep the name on one line there
+  board?.querySelectorAll(".sess .dx").forEach(x => { const b = x.closest(".sess"); if (x.getBoundingClientRect().bottom > b.getBoundingClientRect().bottom - 2) b.classList.add("tight"); });
   if (board && keep.left != null) { board.scrollLeft = keep.left; board.scrollTop = keep.top; }
   if (keep.y) window.scrollTo(0, keep.y);
 
@@ -1871,7 +1873,7 @@ function watchDx() {
 const dxHTML = s => {
   const x = s.pk && state.dx?.[s.pk];
   if (!x || (!x.d && !x.n)) return "";
-  return `<span class="dx">${x.n ? "📝 " : ""}${esc(x.d || "")}</span>`;
+  return `<span class="dx" dir="auto">${esc(x.d || "")}${x.n ? " 📝" : ""}</span>`;
 };
 const dxSuggestions = () => [...new Map(Object.values(state.dx || {}).filter(x => x.d).map(x => [x.d.trim().toLowerCase(), x.d.trim()])).values()].sort();
 // a simple doctors' code (the admin can change it): typed once on each phone, then the diagnoses show there
