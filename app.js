@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=52";
-import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=52";
+import { createStore, treatmentsOf } from "./store.js?v=53";
+import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=53";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -671,11 +671,11 @@ async function manageAccounts() {
   const made = state.settings.viewers || {};
   const rows = Object.entries(VIEWERS).map(([k, v]) => `<div style="border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0">
       <b>${v.label}</b> <small style="color:var(--text-3)">${made[k] ? "✓ معمول" : "لسه معمولش"}</small>
-      ${made[k] ? `<input type="password" data-old="${k}" placeholder="الباسورد الحالي" autocomplete="off" style="margin-top:6px">` : ""}
+      ${made[k] ? `<input type="password" data-old="${k}" placeholder="الباسورد الحالي (فاضي لو ناسيه)" autocomplete="off" style="margin-top:6px">` : ""}
       <input type="password" data-new="${k}" placeholder="${made[k] ? "الباسورد الجديد" : "باسورد للحساب (6 حروف أو أكتر)"}" autocomplete="new-password" style="margin-top:6px"></div>`).join("");
   const d = await modal("👥 حسابات الأقسام",
     `<p style="font-size:13px;color:var(--text-2)">كل حساب بيشوف الإحصائيات والمقارنة ويحمّل الداتا بتاعة قسمه بس، ومش بيعدّل حاجة. Others = باقي الأقسام.</p>
-     ${rows}<p style="font-size:12px;color:var(--text-3)">اللي هتسيبه فاضي مش هيتغير. لو حد نسي الباسورد: امسح الحساب من Firebase وارجع اعمله من هنا.</p>`,
+     ${rows}<p style="font-size:12px;color:var(--text-3)">اللي هتسيبه فاضي مش هيتغير. لو حد نسي الباسورد: امسح الحساب من Firebase (Authentication)، وبعدين هنا سيب «الباسورد الحالي» فاضي واكتب باسورد جديد.</p>`,
     { ok: "احفظ" });
   if (!d) return;
   const viewers = { ...made };
@@ -685,13 +685,15 @@ async function manageAccounts() {
     if (!pw) continue;
     if (pw.length < 6) { toast(`${v.label}: الباسورد لازم 6 حروف أو أكتر`); continue; }
     try {
-      const uid = made[k] ? await state.store.changePassword(v.email, d.querySelector(`[data-old="${k}"]`).value, pw)
-                          : await state.store.createUser(v.email, pw);
+      const old = made[k] ? d.querySelector(`[data-old="${k}"]`).value : "";
+      // the current password left empty = a forgotten password: the account was removed in Firebase, make it again
+      var fresh = !old;
+      const uid = old ? await state.store.changePassword(v.email, old, pw) : await state.store.createUser(v.email, pw);
       viewers[k] = { uid, at: new Date().toISOString() };
       done++;
     } catch (e) {
       console.error(e);
-      toast(made[k] ? `${v.label}: الباسورد الحالي غلط` : `${v.label}: محصلش (${e.code === "auth/email-already-in-use" ? "الحساب موجود في Firebase — امسحه من هناك الأول" : "جرّب تاني"})`);
+      toast(made[k] && !fresh ? `${v.label}: الباسورد الحالي غلط` : `${v.label}: محصلش (${e.code === "auth/email-already-in-use" ? "الحساب موجود في Firebase — امسحه من هناك الأول" : "جرّب تاني"})`);
     }
   }
   if (done) {
