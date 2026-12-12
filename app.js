@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=60";
-import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=60";
+import { createStore, treatmentsOf } from "./store.js?v=61";
+import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=61";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
