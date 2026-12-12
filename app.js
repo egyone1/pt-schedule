@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=59";
-import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=59";
+import { createStore, treatmentsOf } from "./store.js?v=60";
+import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=60";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -221,7 +221,7 @@ async function editSource() {
 }
 
 /* ---------------- TODAY ---------------- */
-const canEdit = doc => state.admin || (state.day?.status === "open" && !doc.submitted);
+const canEdit = doc => state.admin || (state.day?.status === "open" && (!doc.submitted || canView("fullday")));
 
 function doctorsOf(day) {
   return Object.entries(day.doctors || {}).filter(([, d]) => d.name).map(([key, d]) => ({ key, ...d }))
@@ -294,7 +294,7 @@ function submitBtn(doc, big = false) {
 function renderToday() {
   const el = $("#view-today");
   const day = state.day;
-  const adminBar = state.admin ? adminDayBar() : "";
+  const adminBar = state.admin ? adminDayBar() : canView("fullday") ? viewerDayBar() : "";
   if (!day) {
     const early = state.dayPick === "today" && !state.override && cairoNow().hour < 11;   // the 9 AM job can run ~20 min late
     el.innerHTML = noticesHTML() + adminBar + dayTabs() + `<div class="empty"><div class="big">🗓️</div>
@@ -585,7 +585,18 @@ function adminDayBar() {
     ${state.store.demo ? `<button class="ghost" id="resetDemo">رجّع التجربة من الأول</button>` : ""}
   </div>`;
 }
+// a department account with the whole-schedule view: open any old day (marks on open days only)
+function viewerDayBar() {
+  const dates = [...new Set([...state.openDays.map(d => d.date), ...state.stats.map(s => s.date)])].sort().reverse();
+  if (state.viewDate && !dates.includes(state.viewDate)) dates.unshift(state.viewDate);
+  return `<div class="banner" style="background:var(--brand-soft)">
+    <b>حساب ${esc(VIEWERS[state.viewer].label)}</b> — تقدر تفتح أي يوم وتعلّم حضر / محضرش لدكاترة القسم${state.day?.status === "closed" ? " · <b>اليوم ده مقفول</b> (الأدمن بس يعدّل فيه)" : ""}.
+    <label class="field">اليوم:
+      <select id="viewerDate">${dates.map(d => `<option value="${d}" ${d === state.viewDate ? "selected" : ""}>${arDate(d, { weekday: "short", day: "numeric", month: "short" })}</option>`).join("")}</select></label>
+  </div>`;
+}
 function bindAdminBar() {
+  $("#viewerDate")?.addEventListener("change", e => { state.override = true; watchDay(e.target.value); });
   if (!state.admin) return;
   if (!reg.loaded) loadReg();                    // session numbers + renewal alerts on the cards
   $("#adminDate")?.addEventListener("change", e => { state.override = true; watchDay(e.target.value); });
