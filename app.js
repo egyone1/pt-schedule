@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=57";
-import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=57";
+import { createStore, treatmentsOf } from "./store.js?v=58";
+import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=58";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -315,7 +315,7 @@ function renderToday() {
   // admin switch: whole schedule for everyone, or each doctor picks their own name(s) first
   const selfOnly = state.settings.showAll === false;
   const asDoctor = state.admin && selfOnly && state.asDoctor;      // admin previews what a doctor sees
-  const showAll = (state.admin && !asDoctor) || !selfOnly;
+  const showAll = (state.admin && !asDoctor) || !selfOnly || canView("fullday");   // fullday: an account that sees the whole schedule
   const visible = docs.filter(d => state.section === "all" || deptOf(d) === state.section);
   // keep the scroll position across re-renders
   const oldBoard = el.querySelector(".board");
