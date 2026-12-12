@@ -168,7 +168,20 @@ def sheet_mark(cell):
     if not f or f.fill_type != "solid" or f.fgColor.type != "rgb" or not isinstance(f.fgColor.rgb, str):
         return ""
     rgb = f.fgColor.rgb.upper()
-    return "red" if rgb in RED else "yellow" if rgb in YELLOW else "purple" if rgb in PURPLE else ""
+    if rgb in RED: return "red"
+    if rgb in YELLOW: return "yellow"
+    return "purple" if rgb in PURPLE or _purplish(rgb) else ""
+
+
+def _purplish(rgb):
+    """any shade of purple / violet (e.g. 7030A0, D86DCD, CC99FF): hue between blue and pink, clearly coloured"""
+    import colorsys
+    try:
+        r, g, b = (int(rgb[i:i + 2], 16) / 255 for i in (2, 4, 6))
+    except ValueError:
+        return False
+    h, l, sat = colorsys.rgb_to_hls(r, g, b)
+    return 255 / 360 <= h <= 312 / 360 and sat >= 0.3 and 0.15 <= l <= 0.85
 
 
 if __name__ == "__main__":
