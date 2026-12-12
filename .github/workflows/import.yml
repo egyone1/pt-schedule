@@ -1,6 +1,6 @@
 name: Nightly schedule import
 
-# Every hour from 8 AM to 8 PM Cairo (every half hour from 2 PM) the schedule is created (first run) or brought up to date
+# Just after midnight the new day opens (once its tab is in the sheet); every hour from 8 AM to 8 PM Cairo (every half hour from 2 PM) the schedule is created (first run) or brought up to date
 # with the sheet; 9 PM is the last read (final schedule); just after midnight old days close.
 # Cron is in UTC: Cairo is UTC+3 in summer time and UTC+2 in winter, so the hourly range covers
 # both, and the script checks the Cairo hour and does each step only once.

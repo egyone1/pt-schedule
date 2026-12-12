@@ -405,7 +405,8 @@ def main():
                   with the sheet (once per hour; every half hour from 2 PM) - a failed run is redone next time.
        9 PM:      read of the sheet for the final schedule, read again at 10 PM (late edits).
        any time:  a refresh the admin asked for on the site (private/refresh), within ~10 minutes.
-       midnight:  close every day older than yesterday."""
+       midnight:  close every day older than yesterday, then open the new day as soon as its tab is in the
+                  sheet (tried until 8 AM); the first update from the sheet after that is at 8 AM."""
     now = dt.datetime.now(CAIRO)
     mode = os.environ.get("MODE")
     if not mode:
@@ -414,7 +415,8 @@ def main():
                         sign_in(os.environ["FIREBASE_API_KEY"], os.environ["IMPORTER_EMAIL"], os.environ["IMPORTER_PASSWORD"]))
         if handle_refresh_request(db0):
             return
-        mode = "close" if now.hour in (0, 1) else "hourly" if 8 <= now.hour <= 20 else "final" if now.hour in (21, 22) else None
+        mode = ("close" if now.hour in (0, 1) else "early" if 2 <= now.hour <= 7 else "hourly" if 8 <= now.hour <= 20
+                else "final" if now.hour in (21, 22) else None)
     if not mode:
         print("nothing to do at %s Cairo" % now.strftime("%H:%M"))
         return
@@ -434,8 +436,14 @@ def main():
             if d < keep_from:
                 close_day(db, d, doc)
         if mode == "close":
-            return
+            mode = "early"          # just after midnight: open the new day right away
     live = db.get("days/" + date)
+    if mode == "early":
+        # midnight - 8 AM: only create the day once its tab is in the sheet; the next update is at 8 AM
+        if live is not None:
+            print("days/%s already open - next update at 8 AM" % date)
+            return
+        mode = "open"
     if mode == "hourly":
         mode = "open" if live is None else "refresh"
     if mode == "open" and live is not None:

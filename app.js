@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=61";
-import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=61";
+import { createStore, treatmentsOf } from "./store.js?v=62";
+import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=62";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -296,11 +296,11 @@ function renderToday() {
   const day = state.day;
   const adminBar = state.admin ? adminDayBar() : canView("fullday") ? viewerDayBar() : "";
   if (!day) {
-    const early = state.dayPick === "today" && !state.override && cairoNow().hour < 11;   // the 9 AM job can run ~20 min late
+    const early = state.dayPick === "today" && !state.override && cairoNow().hour < 11;   // the day opens after midnight once its tab is in the sheet
     el.innerHTML = noticesHTML() + adminBar + dayTabs() + `<div class="empty"><div class="big">🗓️</div>
-      <h2>${early ? "جدول النهارده بيظهر الساعة 8 الصبح (ممكن يتأخر ربع ساعة)" : "مفيش جدول لليوم ده"}</h2>
-      <p>جدول اليوم بيظهر أوتوماتيك كل يوم الساعة <b>8 الصبح</b> من شيت السكرتارية، والـ Submit بيفتح الساعة <b>3 العصر</b>.<br>
-      الجدول بيتحدّث من الشيت <b>كل ساعة</b> (ومن 2 الضهر لـ 9 بالليل <b>كل نص ساعة</b>)، وتحديث الساعة <b>9 بالليل</b> هو النهائي، وكل يوم بيفضل مفتوح للدكاترة لحد <b>آخر الشهر</b> علشان اللي فاته يعمل Submit.</p></div>`;
+      <h2>${early ? "جدول النهارده لسه مظهرش — بيظهر أول ما تاب اليوم يتعمل في الشيت (بنشوف كل 20 دقيقة)" : "مفيش جدول لليوم ده"}</h2>
+      <p>جدول اليوم بيظهر أوتوماتيك <b>بعد 12 بالليل</b> من شيت السكرتارية (أول ما تاب اليوم يبقى موجود)، وأول تحديث بعده الساعة <b>8 الصبح</b>، والـ Submit بيفتح الساعة <b>3 العصر</b>.<br>
+      الجدول بيتحدّث من الشيت <b>كل ساعة من 8 الصبح</b> (ومن 2 الضهر لـ 9 بالليل <b>كل نص ساعة</b>)، وتحديث الساعة <b>9 بالليل</b> هو النهائي، وكل يوم بيفضل مفتوح للدكاترة لحد <b>آخر الشهر</b> علشان اللي فاته يعمل Submit.</p></div>`;
     bindAdminBar(); bindDayTabs(el);
     return;
   }
