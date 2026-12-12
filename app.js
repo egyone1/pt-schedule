@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=55";
-import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=55";
+import { createStore, treatmentsOf } from "./store.js?v=56";
+import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=56";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -1066,8 +1066,8 @@ async function diffDetail(date) {
       <tr><td>الشيت</td><td><b>${fmtN(T.shS)}</b></td><td>${fmtN(T.shC)}</td></tr>
       <tr><td>الدكاترة</td><td><b>${fmtN(T.drS)}</b></td><td>${fmtN(T.drX)}</td></tr>
       <tr><td>الفرق</td><td>${signed(T.drS - T.shS)}</td><td>${signed(T.drX - T.shC)}</td></tr></tbody></table>
-    ${sec("🔴 حمرا في الشيت والدكتور علّم إنه جه ✓", `الشيت بيقول كنسل والدكتور بيقول جه: بتزوّد Sessions الدكاترة ${fmtN(sum(L.redCame))} وبتقلل الكنسل ${L.redCame.length}.`, L.redCame, rows(L.redCame))}
-    ${sec("❌ الدكتور علّم محضرش ✗ والخانة مش حمرا", `الدكتور بيقول محضرش والشيت بيقول جه: بتقلل Sessions الدكاترة ${fmtN(sum(L.xNotRed))} وبتزوّد الكنسل ${L.xNotRed.length}.`, L.xNotRed, rows(L.xNotRed))}
+    ${sec("🔴 الأدمن مكنسل الحالة والدكتور محضّر الحالة ✓", `الشيت بيقول كنسل والدكتور بيقول جه: بتزوّد Sessions الدكاترة ${fmtN(sum(L.redCame))} وبتقلل الكنسل ${L.redCame.length}.`, L.redCame, rows(L.redCame))}
+    ${sec("❌ الأدمن محضّر الحالة والدكتور كنسل الحالة ✗", `الدكتور بيقول محضرش والشيت بيقول جه: بتقلل Sessions الدكاترة ${fmtN(sum(L.xNotRed))} وبتزوّد الكنسل ${L.xNotRed.length}.`, L.xNotRed, rows(L.xNotRed))}
     ${sec("⚪ من غير علامة (عند دكاترة عملوا Submit)", "الشيت بيحسبها على حسب اللون، والدكاترة مش بيحسبوها لا جت ولا كنسل.", L.blank, rows(L.blank, true))}
     ${sec("⏳ معملوش Submit", "جلساتهم بتتحسب في الشيت بس، ومش داخلة في حساب الدكاترة خالص.", L.nosub,
       `<table class="mini"><thead><tr><th>الدكتور</th><th>Sessions في الشيت</th><th>كنسل في الشيت</th></tr></thead><tbody>${L.nosub.map(x => `<tr><td>${esc(x.d.name)}</td><td>${fmtN(x.n)}</td><td>${x.red}</td></tr>`).join("")}</tbody></table>`)}
