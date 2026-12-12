@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=58";
-import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=58";
+import { createStore, treatmentsOf } from "./store.js?v=59";
+import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=59";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -304,7 +304,8 @@ function renderToday() {
     bindAdminBar(); bindDayTabs(el);
     return;
   }
-  const docs = doctorsOf(day);
+  // a department account with the whole-schedule view sees its own department's columns only
+  const docs = doctorsOf(day).filter(d => !(state.viewer && canView("fullday")) || viewerAllows(deptOf(d)));
   const sections = [...new Set(docs.map(deptOf))];
   const submitted = docs.filter(d => d.submitted).length;
   // pick by key (two doctors can share a name), fall back to the name on a new day
@@ -316,6 +317,7 @@ function renderToday() {
   const selfOnly = state.settings.showAll === false;
   const asDoctor = state.admin && selfOnly && state.asDoctor;      // admin previews what a doctor sees
   const showAll = (state.admin && !asDoctor) || !selfOnly || canView("fullday");   // fullday: an account that sees the whole schedule
+  if (state.section !== "all" && !sections.includes(state.section)) state.section = "all";
   const visible = docs.filter(d => state.section === "all" || deptOf(d) === state.section);
   // keep the scroll position across re-renders
   const oldBoard = el.querySelector(".board");
@@ -347,7 +349,7 @@ function renderToday() {
         </select></label>` : ""}
     </div>
     <div class="toolbar">
-      ${mine || !showAll ? "" : `<div class="chips">${["all", ...sections].map(s =>
+      ${mine || !showAll || sections.length < 2 ? "" : `<div class="chips">${["all", ...sections].map(s =>
         `<button class="chip ${state.section === s ? "active" : ""}" data-sec="${esc(s)}">${s !== "all" && deptColor(s) ? `<span class="dot" style="background:${deptColor(s)}"></span>` : ""}${s === "all" ? "الكل" : esc(s)}</button>`).join("")}</div>`}
       <div class="spacer"></div>
       <div class="legend">
