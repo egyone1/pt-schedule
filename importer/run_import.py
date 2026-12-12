@@ -405,8 +405,8 @@ def main():
                   with the sheet (once per hour; every half hour from 2 PM) - a failed run is redone next time.
        9 PM:      read of the sheet for the final schedule, read again at 10 PM (late edits).
        any time:  a refresh the admin asked for on the site (private/refresh), within ~10 minutes.
-       midnight:  close every day older than yesterday, then open the new day as soon as its tab is in the
-                  sheet (tried until 8 AM); the first update from the sheet after that is at 8 AM."""
+       midnight:  close every day older than yesterday, then open the new day once (if its tab is in the
+                  sheet); if it isn't, the next try is at 8 AM."""
     now = dt.datetime.now(CAIRO)
     mode = os.environ.get("MODE")
     if not mode:
@@ -442,6 +442,10 @@ def main():
         # midnight - 8 AM: only create the day once its tab is in the sheet; the next update is at 8 AM
         if live is not None:
             print("days/%s already open - next update at 8 AM" % date)
+            return
+        # one try only after midnight: if the tab wasn't there, wait for the 8 AM run
+        if (_safe(lambda: db.get("private/source")) or {}).get("noTab") == date:
+            print("no tab for %s at midnight - next try at 8 AM" % date)
             return
         mode = "open"
     if mode == "hourly":

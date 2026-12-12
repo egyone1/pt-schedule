@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=63";
-import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=63";
+import { createStore, treatmentsOf } from "./store.js?v=64";
+import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=64";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -298,8 +298,8 @@ function renderToday() {
   if (!day) {
     const early = state.dayPick === "today" && !state.override && cairoNow().hour < 11;   // the day opens after midnight once its tab is in the sheet
     el.innerHTML = noticesHTML() + adminBar + dayTabs() + `<div class="empty"><div class="big">🗓️</div>
-      <h2>${early ? "جدول النهارده لسه مظهرش — بيظهر أول ما تاب اليوم يتعمل في الشيت (بنشوف كل 20 دقيقة)" : "مفيش جدول لليوم ده"}</h2>
-      <p>جدول اليوم بيظهر أوتوماتيك <b>بعد 12 بالليل</b> من شيت السكرتارية (أول ما تاب اليوم يبقى موجود)، وأول تحديث بعده الساعة <b>8 الصبح</b>، والـ Submit بيفتح الساعة <b>3 العصر</b>.<br>
+      <h2>${early ? "جدول النهارده لسه مظهرش — بيتقري مرة الساعة 12 بالليل، ولو التاب مكانش جاهز بيظهر الساعة 8 الصبح" : "مفيش جدول لليوم ده"}</h2>
+      <p>جدول اليوم بيظهر أوتوماتيك <b>الساعة 12 بالليل</b> من شيت السكرتارية (لو تاب اليوم موجود، وإلا الساعة 8 الصبح)، وأول تحديث بعده الساعة <b>8 الصبح</b>، والـ Submit بيفتح الساعة <b>3 العصر</b>.<br>
       الجدول بيتحدّث من الشيت <b>كل ساعة من 8 الصبح</b> (ومن 2 الضهر لـ 9 بالليل <b>كل نص ساعة</b>)، وتحديث الساعة <b>9 بالليل</b> هو النهائي، وكل يوم بيفضل مفتوح للدكاترة لحد <b>آخر الشهر</b> علشان اللي فاته يعمل Submit.</p></div>`;
     bindAdminBar(); bindDayTabs(el);
     return;
