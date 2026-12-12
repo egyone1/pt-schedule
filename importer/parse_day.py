@@ -37,6 +37,23 @@ def find_sheet(wb, day):
         mons = [MONTHS[w[:3]] for w in re.findall(r"[a-z]+", title) if w[:3] in MONTHS]
         if nums and mons and int(nums[0]) == day.day and mons[0] == day.month:
             return ws
+    # a typo in the month ("Fri 11 Nov" for Friday 11 Dec): same weekday + day number, and the month
+    # written can't be right because that date isn't that weekday
+    want = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"][day.weekday()]
+    for ws in wb.worksheets:
+        title = ws.title.lower()
+        nums = re.findall(r"\d+", title)
+        words = re.findall(r"[a-z]+", title)
+        mons = [MONTHS[w[:3]] for w in words if w[:3] in MONTHS]
+        if not (nums and mons and int(nums[0]) == day.day and words and words[0][:3] == want):
+            continue
+        try:
+            written = dt.date(day.year, mons[0], day.day)
+        except ValueError:
+            written = None
+        if written is None or written.weekday() != day.weekday():
+            print("tab %r taken for %s (month typo in the tab name)" % (ws.title, day))
+            return ws
     return None
 
 
