@@ -1,5 +1,5 @@
 // Data layer: Firebase (live) or localStorage (demo, when config.js has no apiKey).
-import { firebaseConfig } from "./config.js?v=54";
+import { firebaseConfig } from "./config.js?v=55";
 
 // Treatment codes the secretaries write in a booking ("mt+es+us", "mt*2", "hot mgt") -> one name each.
 // Keep in step with importer/codes.py (same list, same rules).
@@ -45,6 +45,7 @@ const unitsOf = ss => ss.reduce((a, s) => a + (s.units || 1), 0);
 export function summarize(day) {
   const out = {};
   for (const [key, d] of Object.entries(day.doctors || {})) {
+    if (!d.name) continue;                              // leftover of a moved column, not a doctor
     const ss = d.sessions || [];
     const came = ss.filter(s => s.status === 1), sheetCame = ss.filter(s => s.sheet !== "red");
     out[key] = {
@@ -157,7 +158,13 @@ async function firebaseStore() {
     // mergeFields: the fields written replace what was there (a map like "skip" must lose unticked visits)
     savePatient: (pid, data) => fs.setDoc(fs.doc(db, "patients", pid), { ...data, at: nowIso() }, { mergeFields: [...Object.keys(data), "at"] }),
     async setSessions(date, key, sessions, dayClosed) {
-      await fs.updateDoc(dayRef(date), { [`doctors.${key}.sessions`]: sessions, updatedAt: nowIso() });
+      // only into a column that is still there: after a sheet update a doctor can move to another column,
+      // and a write to the old one would leave a doctor without a name (that broke the 9 PM read)
+      await fs.runTransaction(db, async tx => {
+        const snap = await tx.get(dayRef(date));
+        if (!snap.data()?.doctors?.[key]?.name) throw Object.assign(new Error("column moved"), { code: "moved" });
+        tx.update(dayRef(date), { [`doctors.${key}.sessions`]: sessions, updatedAt: nowIso() });
+      });
       if (dayClosed) await this._restat(date);         // totals change once the day is closed or after the 9 PM read
     },
     async setSubmitted(date, key, value) {
@@ -165,6 +172,7 @@ async function firebaseStore() {
       return fs.runTransaction(db, async tx => {
         const snap = await tx.get(dayRef(date));
         const day = snap.data();
+        if (!day?.doctors?.[key]?.name) throw Object.assign(new Error("column moved"), { code: "moved" });
         day.doctors[key].submitted = value;
         const patch = { [`doctors.${key}.submitted`]: value, [`doctors.${key}.submittedAt`]: value ? nowIso() : null };
         if (value) patch[`doctors.${key}.changedAt`] = null;      // re-submitted -> warning done

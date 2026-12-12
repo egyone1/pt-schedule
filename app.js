@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=54";
-import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=54";
+import { createStore, treatmentsOf } from "./store.js?v=55";
+import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=55";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -152,10 +152,13 @@ const deptOf = d => {
 const deptColor = name => (state.settings.depts || {})[name] || "";
 const dcStyle = name => deptColor(name) ? `style="--dc:${deptColor(name)}"` : "";
 
+const saveErr = e => e?.code === "moved"
+  ? "الجدول اتحدّث من الشيت ومكانك اتغيّر — اختار اسمك تاني من «أنا» وجرّب"
+  : "محصلش حفظ — جرّب تاني";
 async function saveSettings(patch) {
   const next = { ...state.settings, depts: { ...(state.settings.depts || {}) }, assign: { ...(state.settings.assign || {}) }, subs: { ...(state.settings.subs || {}) }, ...patch };
   try { await state.store.saveSettings(next); }
-  catch (e) { console.error(e); toast("محصلش حفظ — جرّب تاني"); }
+  catch (e) { console.error(e); toast(saveErr(e)); }
 }
 async function assignDept(name, value, key = idName(name)) {
   const assign = { ...(state.settings.assign || {}) }, depts = { ...(state.settings.depts || {}) };
@@ -214,14 +217,14 @@ async function editSource() {
     toast("ده مش لينك SharePoint / OneDrive — متحفظش"); return;
   }
   try { await state.store.saveSource(url); toast("اللينك الجديد اتحفظ ✓ — هيتسحب منه في التحديث الجاي"); }
-  catch (e) { console.error(e); toast("محصلش حفظ — جرّب تاني"); }
+  catch (e) { console.error(e); toast(saveErr(e)); }
 }
 
 /* ---------------- TODAY ---------------- */
 const canEdit = doc => state.admin || (state.day?.status === "open" && !doc.submitted);
 
 function doctorsOf(day) {
-  return Object.entries(day.doctors || {}).map(([key, d]) => ({ key, ...d }))
+  return Object.entries(day.doctors || {}).filter(([, d]) => d.name).map(([key, d]) => ({ key, ...d }))
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 }
 function counts(doc) {
@@ -506,7 +509,7 @@ async function cycle(key, id) {
   const mc = document.querySelector(`[data-mc="${CSS.escape(key)}"]`);
   if (mc) mc.textContent = `✓ ${c.att} · ✗ ${c.ns} · لسه ${c.un}`;
   try { await state.store.setSessions(day.date, key, sessions, day.status === "closed" || !!day.finalAt); }
-  catch (e) { console.error(e); toast("محصلش حفظ — جرّب تاني"); }
+  catch (e) { console.error(e); toast(saveErr(e)); }
 }
 
 // changing the count takes two steps: tap the badge, then confirm in the dialog (no change by a stray tap)
@@ -532,7 +535,7 @@ async function setUnits(key, id) {
   day.doctors[key].sessions = sessions;
   renderToday();
   try { await state.store.setSessions(day.date, key, sessions, day.status === "closed" || !!day.finalAt); }
-  catch (e) { console.error(e); toast("محصلش حفظ — جرّب تاني"); }
+  catch (e) { console.error(e); toast(saveErr(e)); }
 }
 
 async function submit(key) {
@@ -545,7 +548,7 @@ async function submit(key) {
   try {
     const closed = await state.store.setSubmitted(state.day.date, key, true);
     toast(closed ? "كل الدكاترة خلّصوا — اليوم اتقفل والأرقام اتحفظت ✓" : "اتعمل Submit ✓");
-  } catch (e) { console.error(e); toast("محصلش حفظ — جرّب تاني"); }
+  } catch (e) { console.error(e); toast(saveErr(e)); }
 }
 // a doctor changes their marks after Submit: the Submit is taken back, they edit, then Submit again
 async function editAgain(key) {
@@ -555,7 +558,7 @@ async function editAgain(key) {
     { ok: "عدّل" });
   if (!ok) return;
   try { await state.store.setSubmitted(state.day.date, key, false); toast("تقدر تعدّل دلوقتي — متنساش تعمل Submit تاني"); }
-  catch (e) { console.error(e); toast("محصلش — جرّب تاني"); }
+  catch (e) { console.error(e); toast(saveErr(e)); }
 }
 async function unsubmit(key) {
   await state.store.setSubmitted(state.day.date, key, false);
@@ -655,7 +658,7 @@ async function askRefresh() {
   const v = d.querySelector("#refDay").value;
   const pick = v === "__all" ? dates : [v];
   try { await state.store.requestRefresh(pick); toast("اتطلب التحديث — هيخلص خلال 5–10 دقايق"); }
-  catch (e) { console.error(e); toast("محصلش — جرّب تاني"); }
+  catch (e) { console.error(e); toast(saveErr(e)); }
 }
 
 /* ---------------- department accounts (statistics only) ---------------- */
@@ -1539,7 +1542,7 @@ function renderRenewals() {
     const renewed = { ...(reg.patients[pid]?.renewed || {}) };
     if (renewed[n]) delete renewed[n]; else renewed[n] = cairoNow().date;
     try { await state.store.savePatient(pid, { renewed }); toast(renewed[n] ? `${p.name}: اتجدد ✓` : `${p.name}: رجع لـ «محتاج تجديد»`); }
-    catch (e) { console.error(e); toast("محصلش حفظ — جرّب تاني"); }
+    catch (e) { console.error(e); toast(saveErr(e)); }
   });
 }
 

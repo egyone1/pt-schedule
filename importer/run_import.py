@@ -102,6 +102,8 @@ def _names(ss):
 def summarize(day):
     out = {}
     for key, d in (day.get("doctors") or {}).items():
+        if not d.get("name"):
+            continue                                   # leftover of a moved column, not a doctor
         ss = d.get("sessions", [])
         out[key] = {
             "name": d["name"],
@@ -156,7 +158,8 @@ def merge_final(live, parsed):
     whose schedule changed is un-submitted (with a note) so they review it again.
     Returns (new doctors map, names of doctors whose schedule changed).
     """
-    old_all = live.get("doctors") or {}
+    # an entry without a name is a leftover write to a column that moved - it is not a doctor
+    old_all = {k: d for k, d in (live.get("doctors") or {}).items() if d.get("name")}
     # same column first; else same name + section (one doctor can have two columns, e.g.
     # Monica in Aqua and Lym); else the name alone when it is unique (column moved)
     by_ns = {(d["name"], d.get("section")): d for d in old_all.values()}
