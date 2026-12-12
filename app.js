@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=51";
-import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=51";
+import { createStore, treatmentsOf } from "./store.js?v=52";
+import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=52";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -1819,6 +1819,7 @@ function renderManage() {
   el.innerHTML = `<div class="manage-grid">
     ${card("mDepts", "🎨", "الأقسام وألوانها", `${nDept} قسم. الدكتور بيتحط في قسمه من فوق عموده في تاب اليوم.`, "عدّل الأقسام")}
     ${card("mAcct", "👥", "حسابات الأقسام", `${made} حساب معمول. كل حساب بيشوف إحصائيات قسمه بس.`, "الحسابات والباسوردات")}
+    ${card("mAdminPw", "🔒", "باسورد الأدمن", "غيّر باسورد دخول الأدمن. محتاج الباسورد الحالي.", "غيّر الباسورد")}
     ${card("mDcode", "🔑", "كود الدكاترة", `التشخيص باين للكل، والكود للكتابة والتعديل بس. الكود دلوقتي: <b>${esc(doctorCode())}</b>`, "غيّر الكود")}
     ${card("mNotices", "📢", "الإعلانات", `${(s.notices || []).length} إعلان باين للدكاترة فوق الجدول.`, "اكتب / امسح إعلان")}
     ${card("mShowAll", s.showAll !== false ? "👁" : "🙈", "عرض الجدول للدكاترة", s.showAll !== false ? "دلوقتي: الجدول كله باين للكل." : "دلوقتي: كل دكتور بيختار اسمه ويشوف جدوله بس. (إنت كأدمن بتشوف الكل، وفي «اليوم» زرار «شوف زي الدكتور».)", s.showAll !== false ? "خلّي كل دكتور يشوف جدوله بس" : "اعرض الجدول كله")}
@@ -1828,6 +1829,7 @@ function renderManage() {
   </div>`;
   el.querySelector("#mDepts").onclick = manageDepts;
   el.querySelector("#mAcct").onclick = manageAccounts;
+  el.querySelector("#mAdminPw").onclick = changeAdminPassword;
   el.querySelector("#mNotices").onclick = manageNotices;
   el.querySelector("#mDcode").onclick = manageDoctorCode;
   el.querySelector("#mSrc").onclick = editSource;
@@ -1895,6 +1897,18 @@ async function ensureDoctor() {
   ls.set("dcode", doctorCode()); toast("أهلاً ✓ تقدر تكتب وتعدّل من الموبايل ده");
   if (state.view === "today") renderToday();
   return true;
+}
+async function changeAdminPassword() {
+  const d = await modal("🔒 باسورد الأدمن", `
+    <input type="password" id="apOld" placeholder="الباسورد الحالي" autocomplete="current-password">
+    <input type="password" id="apNew" placeholder="الباسورد الجديد (6 حروف أو أكتر)" autocomplete="new-password" style="margin-top:6px">
+    <input type="password" id="apNew2" placeholder="اكتب الجديد تاني" autocomplete="new-password" style="margin-top:6px">`, { ok: "غيّر" });
+  if (!d) return;
+  const oldPw = d.querySelector("#apOld").value, pw = d.querySelector("#apNew").value;
+  if (pw.length < 6) return toast("الباسورد الجديد لازم 6 حروف أو أكتر");
+  if (pw !== d.querySelector("#apNew2").value) return toast("الباسورد الجديد مش زي بعضه في الخانتين");
+  try { await state.store.changePassword(ADMIN_EMAIL, oldPw, pw); toast("اتغيّر ✓ — المرة الجاية ادخل بالباسورد الجديد"); }
+  catch (e) { console.error(e); toast(/wrong|invalid|credential/i.test(String(e.code || e.message)) ? "الباسورد الحالي غلط" : "محصلش — جرّب تاني"); }
 }
 async function manageDoctorCode() {
   const d = await modal("🔑 كود الدكاترة", `<p style="font-size:13px;color:var(--text-2)">الدكاترة بيكتبوه مرة واحدة على الموبايل عشان يكتبوا ويعدّلوا التشخيص والنوت (القراية للكل). لو غيّرته، كل الموبايلات هتطلب الكود الجديد.</p>
