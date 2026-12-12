@@ -16,6 +16,12 @@ service cloud.firestore {
         && request.auth.uid in get(/databases/$(database)/documents/settings/departments).data.get('viewerUids', []);
     }
 
+    // department accounts the admin allowed to see the cases register (patients + phones), read only
+    function isRegViewer() {
+      return request.auth != null
+        && request.auth.uid in get(/databases/$(database)/documents/settings/departments).data.get('regUids', []);
+    }
+
     // one document per day, created by the 9 PM import
     match /days/{date} {
       allow read: if true;
@@ -42,12 +48,14 @@ service cloud.firestore {
 
     // patients' phone numbers per day (taken off the public days by the importer) - admin + importer only
     match /phones/{date} {
-      allow read, write: if isAdmin() || isImporter();
+      allow read: if isAdmin() || isImporter() || isRegViewer();
+      allow write: if isAdmin() || isImporter();
     }
 
     // patients register (diagnosis, sessions before the site, merges, renewals) - admin only
     match /patients/{pid} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin() || isRegViewer();
+      allow write: if isAdmin();
     }
 
     // diagnoses + notes, one field per patient key: anyone with the link sees them; a change touches one patient

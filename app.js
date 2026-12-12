@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=56";
-import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=56";
+import { createStore, treatmentsOf } from "./store.js?v=57";
+import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=57";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -663,6 +663,8 @@ async function askRefresh() {
 
 /* ---------------- department accounts (statistics only) ---------------- */
 const canStats = () => state.admin || !!state.viewer;
+// extra tabs a department account may open (read only): its own department's data
+const canView = v => state.admin || !!(state.viewer && VIEWERS[state.viewer].views?.includes(v));
 // "others" = every department that is not Outpatient / Inpatient / Aqua
 const viewerAllows = dep => {
   if (!state.viewer) return true;
@@ -700,7 +702,9 @@ async function manageAccounts() {
     }
   }
   if (done) {
-    await saveSettings({ viewers, viewerUids: Object.values(viewers).map(x => x.uid) });
+    await saveSettings({ viewers, viewerUids: Object.values(viewers).map(x => x.uid),
+      // accounts allowed to read the cases register (patients + phones) - checked by firestore.rules
+      regUids: Object.entries(viewers).filter(([k]) => VIEWERS[k]?.views?.includes("patients")).map(([, x]) => x.uid) });
     toast("الحسابات اتحفظت ✓");
   }
 }
@@ -1289,7 +1293,7 @@ function buildReg() {
   for (const day of reg.days) {
     const ph = reg.phones[day.date] || {};
     for (const d of Object.values(day.doctors || {})) {
-      if (!isOutDept(deptOf(d))) continue;
+      if (!(state.viewer ? viewerAllows(deptOf(d)) : isOutDept(deptOf(d)))) continue;   // admin: Outpatient; account: its department
       for (const s of d.sessions || []) {
         const nk = nameKey(s.patient), phone = ph[s.id] || "";
         if (!nk && !phone) continue;
@@ -1368,7 +1372,7 @@ const regLoading = el => {
 };
 const regBar = extra => `<div class="card filters reg-bar">
   <div class="filter-row">${extra}
-    <span class="reg-meta">Outpatient بس · العدّ من ${arDate(regFrom(), { day: "numeric", month: "long" })} · كل زيارة حضرها = جلسة
+    <span class="reg-meta">${state.viewer ? esc(VIEWERS[state.viewer].label) : "Outpatient"} بس · العدّ من ${arDate(regFrom(), { day: "numeric", month: "long" })} · كل زيارة حضرها = جلسة
       ${reg.at ? ` · اتحمّل ${reg.at.toLocaleTimeString("ar-EG-u-nu-latn", { hour: "numeric", minute: "2-digit" })}` : ""}</span>
     <button class="ghost" id="regReload">🔄 حمّل من جديد</button></div></div>`;
 const bindRegBar = el => { el.querySelector("#regReload")?.addEventListener("click", () => loadReg(true)); };
@@ -1391,7 +1395,7 @@ function regBadge(date, id) {
 
 function renderPatients() {
   const el = $("#view-patients");
-  if (!state.admin) return adminOnly(el);
+  if (!canView("patients")) return adminOnly(el);
   if (!reg.loaded) return regLoading(el);
   const { list } = buildReg();
   const q = arNorm(reg.q.trim().toLowerCase());
@@ -1421,7 +1425,7 @@ function renderPatients() {
         <td>${isRenewN(p.total) && !p.renewed[p.cyc] ? `<span class="pill bad">آخر زيارة — محتاج تجديد</span>`
           : isNearN(p.total) && !p.renewed[p.cyc] ? `<span class="pill bad">فاضل ${leftOf(p.total)}</span>` : p.renewed[p.cyc] ? "اتجدد ✓" : `فاضل ${leftOf(p.total)}`}</td>
         <td>${p.last ? shortDate(p.last.date) : "—"}</td><td>${esc(p.last?.doctor || "")}</td>
-        <td><button class="ghost sm" data-open="${esc(p.pid)}">تفاصيل / تعديل</button></td></tr>`).join("")}</tbody></table>
+        <td><button class="ghost sm" data-open="${esc(p.pid)}">${state.admin ? "تفاصيل / تعديل" : "تفاصيل"}</button></td></tr>`).join("")}</tbody></table>
       ${rows.length > shown.length ? `<p class="muted" style="padding:8px 12px">باين أول ${shown.length} من ${rows.length} — دوّر عشان تلاقي الباقي.</p>` : ""}
       ${!rows.length ? `<div class="empty"><h2>${list.length ? "مفيش حالة بالبحث ده" : "لسه مفيش حالات"}</h2></div>` : ""}</div>`;
   bindRegBar(el);
@@ -1467,8 +1471,8 @@ async function editPatient(pid) {
      <p style="margin:8px 0 4px"><b>الزيارة دلوقتي: ${p.total} من ${RENEW_EVERY}</b>${p.cyc ? ` · الموافقة بدأت ${shortDate(p.cyc)}` : ""} · فاضل ${leftOf(p.total)} <small class="muted">(كذا جلسة في نفس اليوم = زيارة واحدة · العلاج لو اتغير بوضوح بتبدأ موافقة جديدة لوحدها، ولو مش مظبوط علّم أو شيل «موافقة جديدة من هنا»)</small></p>
      <div style="margin:4px 0 8px">${renewRows.join("")}</div>
      <div class="reg-visits"><table class="tbl"><thead><tr><th>اليوم</th><th>الزيارة</th><th>اللي اتعمل في اليوم ده</th><th></th></tr></thead><tbody>${vrows || '<tr><td colspan="4">مفيش زيارات</td></tr>'}</tbody></table></div>`,
-    { ok: "احفظ" });
-  if (!d) return;
+    state.admin ? { ok: "احفظ" } : { ok: "تمام", cancel: "قفل" });
+  if (!d || !state.admin) return;                    // department accounts only look
   const name = d.querySelector("#pName").value.trim(), phone = normPhone(d.querySelector("#pPhone").value);
   const renewed = {}, starts = { ...p.starts };
   d.querySelectorAll("[data-start]").forEach(c => {            // only what differs from the automatic choice is kept
@@ -1632,7 +1636,7 @@ const weekOf = iso => addDays(iso, -((new Date(iso + "T12:00:00").getDay() + 1) 
 function renderCharts() {
   wkc.charts.forEach(c => c.destroy()); wkc.charts = [];
   const el = $("#view-charts");
-  if (!state.admin) return adminOnly(el);
+  if (!canView("charts")) return adminOnly(el);
   const t = cairoNow().date, w0 = weekOf(t);
   const weeks = Array.from({ length: wkc.weeks }, (_, i) => addDays(w0, -7 * (wkc.weeks - 1 - i)));
   const keep = state.source; state.source = "sheet";
@@ -1789,7 +1793,7 @@ async function runExport(k) {
 }
 function renderExport() {
   const el = $("#view-export");
-  if (!state.admin) return adminOnly(el);
+  if (!canView("export")) return adminOnly(el);
   const t = cairoNow().date;
   exp.from ||= regFrom() > monthStart(t) ? regFrom() : monthStart(t); exp.to ||= t;
   el.innerHTML = `<div class="card filters"><div class="filter-row">
@@ -1800,7 +1804,7 @@ function renderExport() {
       <button class="primary" id="expAll" style="margin-inline-start:auto">⬇ نزّل الملفات كلها</button></div></div>
     <div class="export-grid">${Object.entries(EXPORTS).map(([k, x]) => `<div class="card export-card">
       <div class="ic">${x.icon}</div><h3>${x.label}</h3><p>${x.desc}</p>
-      ${x.reg ? `<small class="muted">Outpatient · من ${shortDate(regFrom())}</small>` : `<small class="muted">من الأيام اللي دخلت الإحصائيات</small>`}
+      ${x.reg ? `<small class="muted">${state.viewer ? esc(VIEWERS[state.viewer].label) : "Outpatient"} · من ${shortDate(regFrom())}</small>` : `<small class="muted">من الأيام اللي دخلت الإحصائيات</small>`}
       <button class="ghost" data-exp="${k}">⬇ Excel</button></div>`).join("")}</div>`;
   const set = (f, to) => { exp.from = f; exp.to = to; renderExport(); };
   el.querySelector("#expFrom").onchange = e => { exp.from = e.target.value; };
@@ -2021,6 +2025,7 @@ function bindPress(b, tap, long) {
     state.admin = !!user && (user.email === ADMIN_EMAIL || user.email === ADMIN2_EMAIL);
     state.adminEmail = state.admin ? user.email : "";
     state.viewer = (user && Object.keys(VIEWERS).find(k => VIEWERS[k].email === user.email)) || null;
+    reg.loaded = false; reg.data = null; reg.failed = false;          // the cases register depends on who is signed in
     const can = canStats();
     $("#adminBtn").classList.toggle("on", can);
     $("#adminBtn").textContent = state.admin ? "🔓 أدمن" : state.viewer ? `🔓 ${VIEWERS[state.viewer].label}` : "🔒 دخول";
@@ -2028,8 +2033,8 @@ function bindPress(b, tap, long) {
     const noCmp = !!(state.viewer && VIEWERS[state.viewer].noCompare);
     document.querySelectorAll('.tabs [data-view="analysis"]').forEach(b => b.hidden = !can || noCmp);
     if (noCmp && state.view === "analysis") { setView("stats"); return; }
-    document.querySelectorAll(".tabs [data-admin]").forEach(b => b.hidden = !state.admin);   // patients, renewals, export, management
-    if (!state.admin && ADMIN_VIEWS.includes(state.view)) { setView(can ? "stats" : "today"); return; }
+    document.querySelectorAll(".tabs [data-admin]").forEach(b => b.hidden = !canView(b.dataset.view));   // patients, renewals, export, management
+    if (ADMIN_VIEWS.includes(state.view) && !canView(state.view)) { setView(can ? "stats" : "today"); return; }
     document.querySelector(".tabs").classList.toggle("solo", !can);
     if (state.viewer) state.rep.dept = "all";
     if (!state.unsubDx) watchDx();

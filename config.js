@@ -16,7 +16,8 @@ export const ADMIN2_EMAIL = "admin2@cleo-pt-schedule.app";
 export const VIEWERS = {
   outpatient: { label: "Outpatient", email: "outpatient@cleo-pt-schedule.app", depts: ["outpatient"] },
   inpatient: { label: "Inpatient", email: "inpatient@cleo-pt-schedule.app", depts: ["inpatient"] },
-  aqua: { label: "Aqua", email: "aqua@cleo-pt-schedule.app", depts: ["aqua"] },
+  // Aqua (new account, Dec 2026): Today, Statistics, Cases (with phones), Charts and Export - Aqua only, no editing
+  aqua: { label: "Aqua", email: "aqua2@cleo-pt-schedule.app", depts: ["aqua"], noCompare: true, views: ["patients", "charts", "export"] },
   others: { label: "Others", email: "others@cleo-pt-schedule.app", depts: null },   // every other department
   // Outpatient statistics + the doctors-vs-sheet differences only (no comparison tab)
   egy: { label: "egy", email: "egy@cleo-pt-schedule.app", depts: ["outpatient"], noCompare: true },
