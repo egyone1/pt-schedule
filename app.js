@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=53";
-import { ADMIN_EMAIL, VIEWERS } from "./config.js?v=53";
+import { createStore, treatmentsOf } from "./store.js?v=54";
+import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=54";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -78,7 +78,7 @@ $("#adminBtn").onclick = async () => {
   }
   const d = await modal("دخول",
     `<label class="field" style="display:block;margin-bottom:8px">الحساب:
-       <select id="acct" style="width:100%"><option value="admin">الأدمن</option>
+       <select id="acct" style="width:100%"><option value="admin">الأدمن</option><option value="admin2">الأدمن 2</option>
          ${Object.entries(VIEWERS).map(([k, v]) => `<option value="${k}">${v.label} (إحصائيات القسم)</option>`).join("")}
        </select></label>
      <input id="pw" type="password" placeholder="الباسورد" autocomplete="current-password">
@@ -87,8 +87,8 @@ $("#adminBtn").onclick = async () => {
     { ok: "دخول" });
   if (!d) return;
   const acct = d.querySelector("#acct").value;
-  const email = acct === "admin" ? ADMIN_EMAIL : VIEWERS[acct].email;
-  try { await state.store.login(email, d.querySelector("#pw").value); toast(acct === "admin" ? "أهلاً يا أدمن ✓" : `أهلاً — حساب ${VIEWERS[acct].label} ✓`); }
+  const email = acct === "admin" ? ADMIN_EMAIL : acct === "admin2" ? ADMIN2_EMAIL : VIEWERS[acct].email;
+  try { await state.store.login(email, d.querySelector("#pw").value); toast(acct.startsWith("admin") ? "أهلاً يا أدمن ✓" : `أهلاً — حساب ${VIEWERS[acct].label} ✓`); }
   catch { toast("الباسورد غلط (أو الحساب لسه معمولش)"); }
 };
 
@@ -1821,7 +1821,8 @@ function renderManage() {
   el.innerHTML = `<div class="manage-grid">
     ${card("mDepts", "🎨", "الأقسام وألوانها", `${nDept} قسم. الدكتور بيتحط في قسمه من فوق عموده في تاب اليوم.`, "عدّل الأقسام")}
     ${card("mAcct", "👥", "حسابات الأقسام", `${made} حساب معمول. كل حساب بيشوف إحصائيات قسمه بس.`, "الحسابات والباسوردات")}
-    ${card("mAdminPw", "🔒", "باسورد الأدمن", "غيّر باسورد دخول الأدمن. محتاج الباسورد الحالي.", "غيّر الباسورد")}
+    ${card("mAdminPw", "🔒", "باسورد الأدمن", `غيّر باسورد الحساب اللي إنت داخل بيه (${state.adminEmail === ADMIN2_EMAIL ? "الأدمن 2" : "الأدمن"}). محتاج الباسورد الحالي.`, "غيّر الباسورد")}
+    ${card("mAdmin2", "👤", "الأدمن 2", s.admin2Uid ? "حساب أدمن تاني بباسورد لوحده، نفس الصلاحيات. ✓ معمول" : "اعمل دخول أدمن تاني بباسورد مختلف (نفس الصلاحيات).", s.admin2Uid ? "غيّر باسورده" : "اعمله")}
     ${card("mDcode", "🔑", "كود الدكاترة", `التشخيص باين للكل، والكود للكتابة والتعديل بس. الكود دلوقتي: <b>${esc(doctorCode())}</b>`, "غيّر الكود")}
     ${card("mNotices", "📢", "الإعلانات", `${(s.notices || []).length} إعلان باين للدكاترة فوق الجدول.`, "اكتب / امسح إعلان")}
     ${card("mShowAll", s.showAll !== false ? "👁" : "🙈", "عرض الجدول للدكاترة", s.showAll !== false ? "دلوقتي: الجدول كله باين للكل." : "دلوقتي: كل دكتور بيختار اسمه ويشوف جدوله بس. (إنت كأدمن بتشوف الكل، وفي «اليوم» زرار «شوف زي الدكتور».)", s.showAll !== false ? "خلّي كل دكتور يشوف جدوله بس" : "اعرض الجدول كله")}
@@ -1832,6 +1833,7 @@ function renderManage() {
   el.querySelector("#mDepts").onclick = manageDepts;
   el.querySelector("#mAcct").onclick = manageAccounts;
   el.querySelector("#mAdminPw").onclick = changeAdminPassword;
+  el.querySelector("#mAdmin2").onclick = manageAdmin2;
   el.querySelector("#mNotices").onclick = manageNotices;
   el.querySelector("#mDcode").onclick = manageDoctorCode;
   el.querySelector("#mSrc").onclick = editSource;
@@ -1909,8 +1911,29 @@ async function changeAdminPassword() {
   const oldPw = d.querySelector("#apOld").value, pw = d.querySelector("#apNew").value;
   if (pw.length < 6) return toast("الباسورد الجديد لازم 6 حروف أو أكتر");
   if (pw !== d.querySelector("#apNew2").value) return toast("الباسورد الجديد مش زي بعضه في الخانتين");
-  try { await state.store.changePassword(ADMIN_EMAIL, oldPw, pw); toast("اتغيّر ✓ — المرة الجاية ادخل بالباسورد الجديد"); }
+  try { await state.store.changePassword(state.adminEmail || ADMIN_EMAIL, oldPw, pw); toast("اتغيّر ✓ — المرة الجاية ادخل بالباسورد الجديد"); }
   catch (e) { console.error(e); toast(/wrong|invalid|credential/i.test(String(e.code || e.message)) ? "الباسورد الحالي غلط" : "محصلش — جرّب تاني"); }
+}
+async function manageAdmin2() {
+  const made = !!state.settings.admin2Uid;
+  const d = await modal("👤 الأدمن 2", `
+    <p style="font-size:13px;color:var(--text-2)">بيدخل من «دخول» ← «الأدمن 2»، وبيعمل كل حاجة الأدمن بيعملها.</p>
+    ${made ? `<input type="password" id="a2Old" placeholder="باسورده الحالي (فاضي لو ناسيه)" autocomplete="off">` : ""}
+    <input type="password" id="a2New" placeholder="الباسورد (6 حروف أو أكتر)" autocomplete="new-password" style="margin-top:6px">
+    <input type="password" id="a2New2" placeholder="اكتبه تاني" autocomplete="new-password" style="margin-top:6px">
+    ${made ? `<p style="font-size:12px;color:var(--text-3)">لو ناسي باسورده: امسح admin2 من Firebase (Authentication) وسيب «الحالي» فاضي.</p>` : ""}`, { ok: "احفظ" });
+  if (!d) return;
+  const old = made ? d.querySelector("#a2Old").value : "", pw = d.querySelector("#a2New").value;
+  if (pw.length < 6) return toast("الباسورد لازم 6 حروف أو أكتر");
+  if (pw !== d.querySelector("#a2New2").value) return toast("الباسورد مش زي بعضه في الخانتين");
+  try {
+    const uid = old ? await state.store.changePassword(ADMIN2_EMAIL, old, pw) : await state.store.createUser(ADMIN2_EMAIL, pw);
+    await saveSettings({ admin2Uid: uid });
+    toast(made && old ? "باسورد الأدمن 2 اتغيّر ✓" : "الأدمن 2 اتعمل ✓");
+  } catch (e) {
+    console.error(e);
+    toast(old ? "الباسورد الحالي غلط" : e.code === "auth/email-already-in-use" ? "الحساب موجود في Firebase — امسحه من هناك الأول" : "محصلش — جرّب تاني");
+  }
 }
 async function manageDoctorCode() {
   const d = await modal("🔑 كود الدكاترة", `<p style="font-size:13px;color:var(--text-2)">الدكاترة بيكتبوه مرة واحدة على الموبايل عشان يكتبوا ويعدّلوا التشخيص والنوت (القراية للكل). لو غيّرته، كل الموبايلات هتطلب الكود الجديد.</p>
@@ -1992,7 +2015,8 @@ function bindPress(b, tap, long) {
   state.store = await createStore();
   $("#demoTag").hidden = !state.store.demo;
   state.store.onAuth(user => {
-    state.admin = !!user && user.email === ADMIN_EMAIL;
+    state.admin = !!user && (user.email === ADMIN_EMAIL || user.email === ADMIN2_EMAIL);
+    state.adminEmail = state.admin ? user.email : "";
     state.viewer = (user && Object.keys(VIEWERS).find(k => VIEWERS[k].email === user.email)) || null;
     const can = canStats();
     $("#adminBtn").classList.toggle("on", can);

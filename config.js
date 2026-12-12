@@ -9,6 +9,8 @@ export const firebaseConfig = {
 
 // Only this account can edit after a doctor submits or after the day is closed.
 export const ADMIN_EMAIL = "admin@cleo-pt-schedule.app";
+// A second admin login with its own password (made by the admin on the site; rules trust only that uid).
+export const ADMIN2_EMAIL = "admin2@cleo-pt-schedule.app";
 // Department accounts: statistics, comparison and download for their own department only (no editing).
 // The admin sets their passwords on the site; firestore.rules lets in only the accounts the admin created.
 export const VIEWERS = {

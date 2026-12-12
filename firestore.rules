@@ -2,7 +2,10 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function isAdmin() {
-      return request.auth != null && request.auth.token.email == 'admin@cleo-pt-schedule.app';
+      return request.auth != null && (request.auth.token.email == 'admin@cleo-pt-schedule.app'
+        // the second admin: only the account the admin made on the site (its uid is in settings)
+        || (request.auth.token.email == 'admin2@cleo-pt-schedule.app'
+            && request.auth.uid == get(/databases/$(database)/documents/settings/departments).data.get('admin2Uid', '')));
     }
     function isImporter() {
       return request.auth != null && request.auth.token.email == 'importer@cleo-pt-schedule.app';
