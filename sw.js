@@ -1,6 +1,6 @@
 // Bump the number on EVERY change so phones pick up the new version.
-const CACHE='pt-schedule-v68';
-const SHELL=['./','./index.html','./manifest.webmanifest?v=68'];
+const CACHE='pt-schedule-v69';
+const SHELL=['./','./index.html','./manifest.webmanifest?v=69'];
 
 self.addEventListener('install',e=>e.waitUntil(
   caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())

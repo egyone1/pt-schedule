@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=68";
-import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=68";
+import { createStore, treatmentsOf } from "./store.js?v=69";
+import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=69";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -974,6 +974,8 @@ function renderStats() {
   // treatments by department
   const treatNames = Object.entries(A.treat).sort((x, y) => y[1] - x[1]).map(x => x[0]);
   const tDepts = state.rep.dept === "all" ? byDept.map(d => d.k) : [state.rep.dept.split("::")[0]];
+  // one department picked (maybe a sub-section like Outpatient · Neuro): its column is the picked rows only
+  const tAgg = k => state.rep.dept === "all" ? (byDept.find(x => x.k === k)?.a || { treat: {}, treatTotal: 0 }) : A;
   // day by day
   const dates = [...A.days].sort();
 
@@ -1015,13 +1017,13 @@ function renderStats() {
     </section>
 
     <section class="card block">
-      <h3>أنواع الـ Service</h3><p class="hint">عدد مرات كل Service في الجلسات اللي حضرت (mt*2 بيتحسب مرتين).</p>
+      <h3>أنواع الـ Service</h3><p class="hint">عدد مرات كل Service (mt*2 بيتحسب مرتين) — ${state.source === "sheet" ? "من الشيت: كل الحالات ما عدا الأحمر" : "من الدكاترة: الحالات اللي عليها ✓ عند الدكاترة اللي عملوا Submit بس"}.</p>
       <div class="table-wrap"><table class="stats rep">
-        <thead><tr><th class="nm">Service</th>${tDepts.map(k => `<th>${deptCell(k)}</th>`).join("")}${tDepts.length > 1 ? "<th>الإجمالي</th>" : ""}<th>من كل الـ Service</th></tr></thead>
+        <thead><tr><th class="nm">Service</th>${tDepts.map(k => `<th>${deptCell(k)}${state.rep.dept.includes("::") ? " · " + esc(state.rep.dept.split("::")[1]) : ""}</th>`).join("")}${tDepts.length > 1 ? "<th>الإجمالي</th>" : ""}<th>من كل الـ Service</th></tr></thead>
         <tbody>${treatNames.map(t => { const tot = A.treat[t]; return `<tr><td class="nm">${esc(t)}</td>
-          ${tDepts.map(k => { const v = byDept.find(x => x.k === k)?.a.treat[t] || 0; return `<td class="${v ? "" : "zero"}">${v ? fmtN(v) : "·"}</td>`; }).join("")}
+          ${tDepts.map(k => { const v = tAgg(k).treat[t] || 0; return `<td class="${v ? "" : "zero"}">${v ? fmtN(v) : "·"}</td>`; }).join("")}
           ${tDepts.length > 1 ? `<td class="tot">${fmtN(tot)}</td>` : ""}<td><span class="bar-cell"><i style="width:${Math.round(tot / A.treatTotal * 100)}%"></i>${fmtP(tot / A.treatTotal)}</span></td></tr>`; }).join("")}</tbody>
-        <tfoot><tr><td class="nm">المجموع (${treatNames.length} نوع)</td>${tDepts.map(k => `<td>${fmtN(byDept.find(x => x.k === k)?.a.treatTotal || 0)}</td>`).join("")}${tDepts.length > 1 ? `<td class="tot">${fmtN(A.treatTotal)}</td>` : ""}<td>100%</td></tr></tfoot>
+        <tfoot><tr><td class="nm">المجموع (${treatNames.length} نوع)</td>${tDepts.map(k => `<td>${fmtN(tAgg(k).treatTotal || 0)}</td>`).join("")}${tDepts.length > 1 ? `<td class="tot">${fmtN(A.treatTotal)}</td>` : ""}<td>100%</td></tr></tfoot>
       </table></div>
     </section>
 
