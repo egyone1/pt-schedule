@@ -12,8 +12,9 @@ Phone numbers are dropped on purpose - the website never stores them.
 import datetime as dt
 import re
 import openpyxl
+from openpyxl.cell.rich_text import CellRichText, TextBlock
 
-from codes import sheet_mark, units_of, treatments_of, unknown_words
+from codes import RED, sheet_mark, units_of, treatments_of, unknown_words
 
 SLOT_MIN = 15
 
@@ -245,12 +246,52 @@ def outpatient_subs(ws, time_cols, max_col):
     return subs
 
 
+def _letters(text):
+    return [ch for ch in str(text) if ch.isalpha()]
+
+
+def take_red_names(ws):
+    """Two patients in one hour and only one cancels: the secretaries write that name in red and leave the
+    cell its colour (Dec 2026). Returns {(row, col): [red? for each letter of the cell]} for cells that mix
+    colours, and turns every rich-text cell back into plain text for the rest of the reading."""
+    is_red = lambda font: bool(font and font.color and font.color.type == "rgb" and font.color.rgb in RED)
+    out = {}
+    for row in ws.iter_rows():
+        for cell in row:
+            v = cell.value
+            if not isinstance(v, CellRichText):
+                continue
+            flags = []
+            for run in v:
+                font, text = (run.font, run.text) if isinstance(run, TextBlock) else (cell.font, run)
+                flags += [is_red(font)] * len(_letters(text))
+            if any(flags):
+                out[(cell.row, cell.column)] = flags
+            cell.value = str(v)
+    return out
+
+
+def red_patients(text, flags, names):
+    """For each patient of the cell: is (most of) the name written in red?"""
+    letters, pos, out = "".join(_letters(text)), 0, []
+    for n in names:
+        key = "".join(_letters(n))
+        at = letters.find(key, pos) if key else -1
+        if at < 0:
+            out.append(False)
+            continue
+        pos = at + len(key)
+        out.append(sum(flags[at:pos]) * 2 > len(key))
+    return out
+
+
 def parse_day(path_or_wb, day):
-    wb = path_or_wb if hasattr(path_or_wb, "worksheets") else openpyxl.load_workbook(path_or_wb)
+    wb = path_or_wb if hasattr(path_or_wb, "worksheets") else openpyxl.load_workbook(path_or_wb, rich_text=True)
     ws = find_sheet(wb, day)
     if ws is None:
         return None
 
+    red_names = take_red_names(ws)
     max_row = ws.max_row
     max_col = ws.max_column
 
@@ -311,6 +352,9 @@ def parse_day(path_or_wb, day):
             if start is None:
                 continue
             pats = split_patients(v)
+            flags = red_names.get((r, c))
+            for pat, red in zip(pats, red_patients(v, flags, [x["name"] for x in pats]) if flags else []):
+                pat["red"] = red
             # a 2nd name is a patient only with its own phone, or in Aqua (group sessions); otherwise it is a
             # note such as the doctor's name ("اسلام حمدي" in I Hamdi's column)
             # (Saturday tabs have no "Outpatient" header, so Outpatient columns read as Aqua: a Neuro / Ortho
@@ -334,7 +378,8 @@ def parse_day(path_or_wb, day):
                 "units": units_of(details, dur),
                 "treat": treatments_of(details),            # read once here; the site counts from this
                 "unknown": unknown_words(details),          # words not understood -> admin's review list
-                "sheet": sheet_mark(ws.cell(r, c)),   # red = cancelled, yellow = inpatient
+                # red = cancelled (the whole cell, or only this patient's name), yellow = inpatient
+                "sheet": "red" if pat.get("red") else sheet_mark(ws.cell(r, c)),
                 "status": 0,
               })
         if sessions:

@@ -388,7 +388,7 @@ def handle_refresh_request(db):
             download_workbook(src.get("shareUrl") or os.environ.get("SHARE_URL"), path)
             _safe(lambda: db.update("private/source", {"lastOkAt": dt.datetime.now(CAIRO).isoformat(), "lastError": ""}))
             import openpyxl
-            wb = openpyxl.load_workbook(path)
+            wb = openpyxl.load_workbook(path, rich_text=True)   # keeps the colour of each name
             for date in dates:
                 try:
                     results[date] = resync_day(db, wb, date)
