@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=65";
-import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=65";
+import { createStore, treatmentsOf } from "./store.js?v=66";
+import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=66";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -649,20 +649,23 @@ async function showNoDx(dep) {
   for (const d of docs) {
     if (dep !== "all" && deptOf(d) !== dep) continue;
     for (const s of d.sessions || []) {
-      if (s.sheet === "red") continue;                       // cancelled in the sheet
       if (s.pk && state.dx?.[s.pk]?.d) continue;              // has a diagnosis
       const k = s.pk || nameKey(s.patient);
-      if (!k || seen.has(k)) continue;
-      seen.set(k, { name: String(s.patient || "").replace(/\s+/g, " ").trim(), doc: d.name, start: s.start });
+      if (!k) continue;
+      // every case counts, cancelled or not marked too; next to it what happened to it today
+      const tag = s.sheet === "red" ? "🔴 كنسل في الشيت" : s.status === 1 ? "✓ جه" : s.status === 2 ? "✗ مجاش" : "لسه ماتعلّمش";
+      const prev = seen.get(k);
+      if (prev) { if (!prev.tags.includes(tag)) prev.tags.push(tag); continue; }
+      seen.set(k, { name: String(s.patient || "").replace(/\s+/g, " ").trim(), doc: d.name, start: s.start, tags: [tag] });
     }
   }
-  const list = [...seen.values()].sort((a, b) => a.start.localeCompare(b.start) || a.doc.localeCompare(b.doc));
+  const list = [...seen.values()].sort((a, b) => (toMin(a.start) ?? 9999) - (toMin(b.start) ?? 9999) || a.doc.localeCompare(b.doc));
   const txt = list.map(x => x.name).join("\n");
   const shown = modal(`🩺 من غير تشخيص — ${arDate(state.day.date)}`, `
     <label class="field">القسم: <select id="ndDep">${["all", ...deps].map(x => `<option value="${esc(x)}" ${x === dep ? "selected" : ""}>${x === "all" ? "كل الأقسام" : esc(x)}</option>`).join("")}</select></label>
-    <p style="margin:8px 0"><b>${list.length}</b> حالة من غير تشخيص <small class="muted">(من غير الكنسل الأحمر · كل مريض مرة واحدة)</small></p>
+    <p style="margin:8px 0"><b>${list.length}</b> حالة من غير تشخيص <small class="muted">(كل الحالات حتى الكنسل واللي ماتعلّمش · كل مريض مرة واحدة)</small></p>
     ${list.length ? `<textarea id="ndTxt" readonly rows="${Math.min(list.length, 14)}" style="width:100%">${esc(txt)}</textarea>
-    <div style="max-height:30vh;overflow:auto;font-size:12.5px;margin-top:6px">${list.map(x => `<div>${fmtTime(toMin(x.start))} · <b>${esc(x.name)}</b> · <span class="muted">${esc(x.doc)}</span></div>`).join("")}</div>`
+    <div style="max-height:30vh;overflow:auto;font-size:12.5px;margin-top:6px">${list.map(x => `<div>${fmtTime(toMin(x.start))} · <b>${esc(x.name)}</b> · <span class="muted">${esc(x.doc)} · ${x.tags.map(esc).join(" / ")}</span></div>`).join("")}</div>`
       : "<p>كل حالات القسم ده ليها تشخيص ✓</p>"}`, { ok: list.length ? "📋 انسخ الأسامي" : "تمام", cancel: "قفل" });
   let next = null;                                     // another department picked: show that list instead
   $("#ndDep").onchange = e => { next = e.target.value; ls.set("noDxDept", next); $("#modal").close(); };
