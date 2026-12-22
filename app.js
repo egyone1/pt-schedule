@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=70";
-import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=70";
+import { createStore, treatmentsOf } from "./store.js?v=71";
+import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=71";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -1114,7 +1114,7 @@ async function diffDetail(date) {
   toast("بيحمّل اليوم…");
   const day = await dayOnce(date);
   if (!day) return toast("اليوم ده مش موجود");
-  const L = { nosub: [], redCame: [], xNotRed: [], blank: [] }, T = { shP: 0, shS: 0, shC: 0, drP: 0, drS: 0, drX: 0, came: 0, gone: 0, nosub: 0 };   // P = patients (one booking = one), S = sessions
+  const L = { nosub: [], redCame: [], xNotRed: [], blank: [] }, T = { shP: 0, shS: 0, shC: 0, drP: 0, drS: 0, drX: 0 };   // P = patients (one booking = one), S = sessions
   const U = s => s.units || 1;
   for (const d of doctorsOf(day)) {
     const dept = deptOf(d);
@@ -1123,13 +1123,11 @@ async function diffDetail(date) {
     for (const s of ss) { if (s.sheet === "red") T.shC++; else { T.shP++; T.shS += U(s); } }
     if (!d.submitted) {
       if (ss.length) L.nosub.push({ d, n: ss.filter(s => s.sheet !== "red").length, red: ss.filter(s => s.sheet === "red").length });
-      T.nosub += ss.length;
       continue;
     }
     for (const s of ss) {
       const red = s.sheet === "red", m = s.status || 0;
       if (m === 1) { T.drP++; T.drS += U(s); } if (m === 2) T.drX++;
-      if (!red && m === 1) T.came++; if (red && m === 2) T.gone++;
       if (red && m === 1) L.redCame.push({ d, s });
       else if (!red && m === 2) L.xNotRed.push({ d, s });
       else if (!m) L.blank.push({ d, s, red });
@@ -1143,12 +1141,6 @@ async function diffDetail(date) {
     <table class="mini"><thead><tr><th>عدد المرضى</th><th>حضر</th><th>كنسل</th><th>Sessions</th></tr></thead><tbody>
       <tr><td>الأدمن (الشيت)</td><td><b>${fmtN(T.shP)}</b></td><td><b>${fmtN(T.shC)}</b></td><td class="muted">${fmtN(T.shS)}</td></tr>
       <tr><td>الدكاترة</td><td><b>${fmtN(T.drP)}</b></td><td><b>${fmtN(T.drX)}</b></td><td class="muted">${fmtN(T.drS)}</td></tr></tbody></table>
-    <table class="mini" style="margin-top:10px"><tbody>
-      ${[["✅ الاتنين متفقين إنه حضر", T.came], ["🚫 الاتنين متفقين إنه كنسل", T.gone],
-        ["🔴 الأدمن مكنسل والدكتور محضّر", L.redCame.length], ["❌ الأدمن محضّر والدكتور كنسل", L.xNotRed.length],
-        ["⚪ الدكتور عمل Submit ومعلّمش عليها", L.blank.length], ["⏳ الدكتور معملش Submit", T.nosub]]
-        .map(([k, n]) => `<tr><td>${k}</td><td><b>${fmtN(n)}</b></td></tr>`).join("")}
-      <tr><td><b>كل مرضى اليوم</b></td><td><b>${fmtN(T.shP + T.shC)}</b></td></tr></tbody></table>
     ${sec("🔴 الأدمن مكنسل الحالة والدكتور محضّر الحالة ✓", "الشيت بيقول كنسل والدكتور بيقول جه.", L.redCame, rows(L.redCame))}
     ${sec("❌ الأدمن محضّر الحالة والدكتور كنسل الحالة ✗", "الدكتور بيقول محضرش والشيت بيقول جه.", L.xNotRed, rows(L.xNotRed))}
     ${sec("⚪ من غير علامة (عند دكاترة عملوا Submit)", "الشيت بيحسبها على حسب اللون، والدكاترة مش بيحسبوها لا جت ولا كنسل.", L.blank, rows(L.blank, true))}
