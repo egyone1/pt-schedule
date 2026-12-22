@@ -13,6 +13,7 @@ SHARE_URL is only the fallback. Each run records success/failure there for the a
 Env: SHARE_URL, FIREBASE_API_KEY, FIREBASE_PROJECT, IMPORTER_EMAIL, IMPORTER_PASSWORD
      MODE=open|refresh|final|close to run outside the time windows, DAY=YYYY-MM-DD for another day.
 """
+import json
 import datetime as dt
 import http.cookiejar
 import os
@@ -137,7 +138,8 @@ def summarize(day):
 def treat_totals(sessions):
     out = {}
     for s in sessions:
-        for t, n in treatments_of(s.get("details")).items():
+        # what was understood when the session was read (same as the site), older sessions: read here
+        for t, n in (s["treat"] if s.get("treat") is not None else treatments_of(s.get("details"))).items():
             out[t] = out.get(t, 0) + n
     return out
 
@@ -509,6 +511,31 @@ def main():
         # sheet numbers right away); doctors' marks after 9 PM keep updating it until the day closes
         db.set("stats/" + date, {"date": date, "doctors": summarize(live)})
     print("%s for %s: %d doctors, changed: %s" % (mode, date, len(doctors), ", ".join(changed) or "none"))
+    if mode == "final":
+        resync_stats(db, date)
+
+
+def _counts(stats):
+    """The numbers of a day's statistics (the name lists can come in another order from the site)."""
+    who = ("noShowWho", "cancelledWho")
+    return {k: ({f: v for f, v in d.items() if f not in who and f != "sheet"},
+                {f: v for f, v in (d.get("sheet") or {}).items() if f not in who})
+            for k, d in (stats or {}).items()}
+
+
+def resync_stats(db, today):
+    """Safety net, once a night: the earlier open days of the month whose statistics no longer match their
+    marks (a mark saved after 9 PM whose totals didn't follow) get their totals again. ~1 read per day."""
+    fixed = []
+    for d, doc in db.query_eq("days", "status", "open"):
+        if d >= today or not doc.get("finalAt"):
+            continue
+        fresh = summarize(doc)
+        old = (db.get("stats/" + d) or {}).get("doctors")
+        if _counts(old) != _counts(fresh):
+            db.set("stats/" + d, {"date": d, "doctors": fresh})
+            fixed.append(d)
+    print("statistics re-checked: %s" % (", ".join(fixed) or "all match"))
 
 
 if __name__ == "__main__":

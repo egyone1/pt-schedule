@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=64";
-import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=64";
+import { createStore, treatmentsOf } from "./store.js?v=65";
+import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=65";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -18,7 +18,7 @@ const idName = n => String(n || "").toLowerCase().replace(/[^a-z0-9؀-ۿ]+/g, " 
 const state = {
   store: null, admin: false, view: "today",
   openDays: [], day: null, viewDate: null, unsubDay: null,
-  stats: [], section: "all", me: ls.get("meKey", ""), meName: ls.get("me", ""),
+  stats: [], section: ls.get("section", "all"), me: ls.get("meKey", ""), meName: ls.get("me", ""),
   me2: ls.get("meKey2", ""), meName2: ls.get("me2", ""),       // a second column (e.g. Monica works in two sections)
   settings: { depts: {}, assign: {} }, dept: "all",
   dayPick: "today", override: false,   // override = admin opened another date
@@ -317,8 +317,9 @@ function renderToday() {
   const selfOnly = state.settings.showAll === false;
   const asDoctor = state.admin && selfOnly && state.asDoctor;      // admin previews what a doctor sees
   const showAll = (state.admin && !asDoctor) || !selfOnly || canView("fullday");   // fullday: an account that sees the whole schedule
-  if (state.section !== "all" && !sections.includes(state.section)) state.section = "all";
-  const visible = docs.filter(d => state.section === "all" || deptOf(d) === state.section);
+  // the department picked last time stays picked (saved on this device); a day without it shows all
+  const sec = state.section !== "all" && sections.includes(state.section) ? state.section : "all";
+  const visible = docs.filter(d => sec === "all" || deptOf(d) === sec);
   // keep the scroll position across re-renders
   const oldBoard = el.querySelector(".board");
   const keep = { left: oldBoard?.scrollLeft, top: oldBoard?.scrollTop, y: window.scrollY };
@@ -350,7 +351,7 @@ function renderToday() {
     </div>
     <div class="toolbar">
       ${mine || !showAll || sections.length < 2 ? "" : `<div class="chips">${["all", ...sections].map(s =>
-        `<button class="chip ${state.section === s ? "active" : ""}" data-sec="${esc(s)}">${s !== "all" && deptColor(s) ? `<span class="dot" style="background:${deptColor(s)}"></span>` : ""}${s === "all" ? "الكل" : esc(s)}</button>`).join("")}</div>`}
+        `<button class="chip ${sec === s ? "active" : ""}" data-sec="${esc(s)}">${s !== "all" && deptColor(s) ? `<span class="dot" style="background:${deptColor(s)}"></span>` : ""}${s === "all" ? "الكل" : esc(s)}</button>`).join("")}</div>`}
       <div class="spacer"></div>
       <div class="legend">
         <span><i class="sw"></i>لسه</span>
@@ -395,7 +396,7 @@ function renderToday() {
   el.querySelectorAll("[data-del-notice]").forEach(b => b.onclick = () => deleteNotice(b.dataset.delNotice));
   el.querySelectorAll("[data-dept]").forEach(s => s.onchange = () => assignDept(s.dataset.dept, s.value, s.dataset.akey));
   el.querySelectorAll("[data-subsel]").forEach(s => s.onchange = () => setSub(s.dataset.subsel, s.value));
-  el.querySelectorAll("[data-sec]").forEach(b => b.onclick = () => { state.section = b.dataset.sec; renderToday(); });
+  el.querySelectorAll("[data-sec]").forEach(b => b.onclick = () => { state.section = b.dataset.sec; ls.set("section", state.section); renderToday(); });
   el.querySelectorAll(".sess").forEach(b => bindPress(b, () => cycle(b.dataset.key, b.dataset.id), () => openPatient(b.dataset.key, b.dataset.id)));
   $("#psBtn")?.addEventListener("click", searchPatients);
   $("#asDocBtn")?.addEventListener("click", () => { state.asDoctor = !state.asDoctor; renderToday(); });
@@ -578,6 +579,7 @@ function adminDayBar() {
     ${state.day ? (st === "open"
       ? `<button class="ghost" id="closeDay">اقفل اليوم واحفظ الأرقام</button>`
       : `<button class="ghost" id="reopenDay">افتح اليوم تاني للدكاترة</button>`) : ""}
+    ${state.day ? `<button class="ghost" id="noDxBtn" title="حالات اليوم اللي ملهاش تشخيص — وتقدر تنسخ الأسامي">🩺 من غير تشخيص</button>` : ""}
     ${state.day ? `<button class="ghost" id="reviewBtn" title="خانات الكلام فيها مش مفهوم، جلسات طويلة، وتعديلات يدوية">📝 للمراجعة (${reviewItems().length})</button>` : ""}
     <button class="ghost" id="refreshBtn" title="يقرا الشيت تاني لليوم اللي تختاره (خلال 5–10 دقايق)">🔄 حدّث من الشيت</button>
     ${refreshStatus()}
@@ -612,6 +614,7 @@ function bindAdminBar() {
   $("#manageBtn")?.addEventListener("click", () => setView("manage"));
   $("#refreshBtn")?.addEventListener("click", askRefresh);
   $("#reviewBtn")?.addEventListener("click", showReview);
+  $("#noDxBtn")?.addEventListener("click", () => showNoDx());
   if (!state.unsubRefresh) {
     state.unsubRefresh = true;                // set before subscribing: the first answer can come right away
     state.unsubRefresh = state.store.onRefresh(r => {
@@ -635,6 +638,40 @@ function reviewItems() {
     if (why.length) out.push({ d, s, why });
   }
   return out;
+}
+// today's patients with no diagnosis yet (one line per patient), for one department - Outpatient by default
+async function showNoDx(dep) {
+  if (!state.unsubDx) await watchDx();
+  const docs = doctorsOf(state.day);
+  const deps = [...new Set(docs.map(deptOf))].sort();
+  dep ||= deps.includes(ls.get("noDxDept", "")) ? ls.get("noDxDept") : deps.find(isOutDept) || "all";
+  const seen = new Map();
+  for (const d of docs) {
+    if (dep !== "all" && deptOf(d) !== dep) continue;
+    for (const s of d.sessions || []) {
+      if (s.sheet === "red") continue;                       // cancelled in the sheet
+      if (s.pk && state.dx?.[s.pk]?.d) continue;              // has a diagnosis
+      const k = s.pk || nameKey(s.patient);
+      if (!k || seen.has(k)) continue;
+      seen.set(k, { name: String(s.patient || "").replace(/\s+/g, " ").trim(), doc: d.name, start: s.start });
+    }
+  }
+  const list = [...seen.values()].sort((a, b) => a.start.localeCompare(b.start) || a.doc.localeCompare(b.doc));
+  const txt = list.map(x => x.name).join("\n");
+  const shown = modal(`🩺 من غير تشخيص — ${arDate(state.day.date)}`, `
+    <label class="field">القسم: <select id="ndDep">${["all", ...deps].map(x => `<option value="${esc(x)}" ${x === dep ? "selected" : ""}>${x === "all" ? "كل الأقسام" : esc(x)}</option>`).join("")}</select></label>
+    <p style="margin:8px 0"><b>${list.length}</b> حالة من غير تشخيص <small class="muted">(من غير الكنسل الأحمر · كل مريض مرة واحدة)</small></p>
+    ${list.length ? `<textarea id="ndTxt" readonly rows="${Math.min(list.length, 14)}" style="width:100%">${esc(txt)}</textarea>
+    <div style="max-height:30vh;overflow:auto;font-size:12.5px;margin-top:6px">${list.map(x => `<div>${fmtTime(toMin(x.start))} · <b>${esc(x.name)}</b> · <span class="muted">${esc(x.doc)}</span></div>`).join("")}</div>`
+      : "<p>كل حالات القسم ده ليها تشخيص ✓</p>"}`, { ok: list.length ? "📋 انسخ الأسامي" : "تمام", cancel: "قفل" });
+  let next = null;                                     // another department picked: show that list instead
+  $("#ndDep").onchange = e => { next = e.target.value; ls.set("noDxDept", next); $("#modal").close(); };
+  const d = await shown;
+  if (next) return showNoDx(next);
+  if (!d || !list.length) return;
+  try { await navigator.clipboard.writeText(txt); }
+  catch { const t = document.createElement("textarea"); t.value = txt; document.body.append(t); t.select(); document.execCommand("copy"); t.remove(); }
+  toast(`اتنسخ ${list.length} اسم ✓`);
 }
 async function showReview() {
   const items = reviewItems();

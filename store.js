@@ -1,5 +1,5 @@
 // Data layer: Firebase (live) or localStorage (demo, when config.js has no apiKey).
-import { firebaseConfig } from "./config.js?v=64";
+import { firebaseConfig } from "./config.js?v=65";
 
 // Treatment codes the secretaries write in a booking ("mt+es+us", "mt*2", "hot mgt") -> one name each.
 // Keep in step with importer/codes.py (same list, same rules).
@@ -8,7 +8,7 @@ const TREATMENTS = {
   "hot mgt": "Hot pack / Magnet", hotmgt: "Hot pack / Magnet", mgt: "Hot pack / Magnet", hotpak: "Hot pack / Magnet", "hot pack": "Hot pack / Magnet",
   balance: "Balance", gait: "Gait", pb: "PB", schroth: "Schroth", scroth: "Schroth", shroth: "Schroth",
   aq: "Aqua", ot: "OT", mld: "MLD", bandage: "Bandaging", bandaging: "Bandaging", comp: "Compression", pressure: "Compression",
-  "lymph press": "Compression", chest: "Chest", tilt: "Tilt table", thera: "Thera", wb: "WB", standing: "Standing",
+  "lymph press": "Compression", pneumatic: "Compression", lmd: "MLD", chest: "Chest", tilt: "Tilt table", thera: "Thera", wb: "WB", standing: "Standing",
   biofeedback: "Biofeedback", "biofeed back": "Biofeedback", bladder: "Bladder rehab", speech: "Speech", release: "Release",
   bibatron: "Bibatron", tecar: "Tecar", traction: "Traction",
 };
@@ -162,10 +162,16 @@ async function firebaseStore() {
       // and a write to the old one would leave a doctor without a name (that broke the 9 PM read)
       await fs.runTransaction(db, async tx => {
         const snap = await tx.get(dayRef(date));
-        if (!snap.data()?.doctors?.[key]?.name) throw Object.assign(new Error("column moved"), { code: "moved" });
+        const day = snap.data();
+        if (!day?.doctors?.[key]?.name) throw Object.assign(new Error("column moved"), { code: "moved" });
         tx.update(dayRef(date), { [`doctors.${key}.sessions`]: sessions, updatedAt: nowIso() });
+        // once the day is closed or after the 9 PM read the totals follow every mark - in the same
+        // transaction, so two quick taps can't leave the totals one mark behind (seen 14, 15, 20 Dec)
+        if (day.status === "closed" || day.finalAt) {
+          day.doctors[key].sessions = sessions;
+          tx.set(fs.doc(db, "stats", date), { date, doctors: summarize(day) });
+        }
       });
-      if (dayClosed) await this._restat(date);         // totals change once the day is closed or after the 9 PM read
     },
     async setSubmitted(date, key, value) {
       // returns true when this submit closed the day
