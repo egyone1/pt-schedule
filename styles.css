@@ -450,3 +450,8 @@ tr.off td { opacity: .55; }
 .sess.tight .p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sess.tight { padding-top: 2px; padding-bottom: 2px; }
 
+
+/* 'without a diagnosis' list: green once the diagnosis is written */
+.ghost.nd { display: block; width: 100%; text-align: start; margin: 3px 0; }
+.ghost.nd .mk { float: left; }
+.ghost.nd.has-dx { background: var(--good-bg); border-color: var(--good-line); color: var(--good); }

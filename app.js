@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=69";
-import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=69";
+import { createStore, treatmentsOf } from "./store.js?v=70";
+import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=70";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -47,6 +47,7 @@ function modal(title, html, { ok = "تمام", cancel = "إلغاء", danger = f
     d.onclose = () => res(d.returnValue === "ok" ? d : null);
     d.showModal();
     d.querySelector("input")?.focus();
+    if (!d.querySelector("input")) d.scrollTop = $("#modalBody").scrollTop = 0;   // a long one opens at its top, not at the button
   });
 }
 
@@ -640,6 +641,21 @@ function reviewItems() {
   return out;
 }
 // today's patients with no diagnosis yet (one line per patient), for one department - Outpatient by default
+// a patient whose diagnosis was written since that day stays in the list, in green
+const cairoDate = iso => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" });
+const hasDx = pk => !!(pk && state.dx?.[pk]?.d);
+const dxIsNew = pk => hasDx(pk) && !!state.dx[pk].at && cairoDate(state.dx[pk].at) >= state.day.date;
+function paintNoDx() {                                   // also while the list is open and a doctor writes one
+  const box = document.querySelector("#modal[open] #ndList");
+  if (!box) return;
+  let left = 0;
+  box.querySelectorAll("[data-nd]").forEach(b => {
+    const ok = hasDx(b.dataset.pk);
+    b.classList.toggle("has-dx", ok); b.querySelector(".mk").textContent = ok ? "✓" : "✏️";
+    if (!ok) left++;
+  });
+  $("#ndLeft").textContent = left; $("#ndDone").textContent = box.children.length - left;
+}
 async function showNoDx(dep) {
   if (!state.unsubDx) await watchDx();
   const docs = doctorsOf(state.day);
@@ -649,21 +665,21 @@ async function showNoDx(dep) {
   for (const d of docs) {
     if (dep !== "all" && deptOf(d) !== dep) continue;
     for (const s of d.sessions || []) {
-      if (s.pk && state.dx?.[s.pk]?.d) continue;              // has a diagnosis
+      if (hasDx(s.pk) && !dxIsNew(s.pk)) continue;            // already had a diagnosis
       const k = s.pk || nameKey(s.patient);
       if (!k) continue;
       const prev = seen.get(k);                             // every case counts (cancelled / unmarked too), once,
       if (prev && (toMin(prev.start) ?? 9999) <= (toMin(s.start) ?? 9999)) continue;   // at its first session of the day
-      seen.set(k, { name: String(s.patient || "").replace(/\s+/g, " ").trim(), doc: d.name, start: s.start, key: d.key, id: s.id });
+      seen.set(k, { name: String(s.patient || "").replace(/\s+/g, " ").trim(), doc: d.name, start: s.start, key: d.key, id: s.id, pk: s.pk || "" });
     }
   }
   const list = [...seen.values()].sort((a, b) => (toMin(a.start) ?? 9999) - (toMin(b.start) ?? 9999) || a.doc.localeCompare(b.doc));
-  const txt = list.map(x => x.name).join("\n");
   const shown = modal(`🩺 من غير تشخيص — ${arDate(state.day.date)}`, `
     <label class="field">القسم: <select id="ndDep">${["all", ...deps].map(x => `<option value="${esc(x)}" ${x === dep ? "selected" : ""}>${x === "all" ? "كل الأقسام" : esc(x)}</option>`).join("")}</select></label>
-    <p style="margin:8px 0"><b>${list.length}</b> اسم من غير تشخيص <small class="muted">— دوس على الاسم تضيف تشخيصه</small></p>
-    ${list.length ? `<div style="max-height:50vh;overflow:auto">${list.map((x, i) => `<button class="ghost" data-nd="${i}" style="display:block;width:100%;text-align:start;margin:3px 0">${esc(x.name)} <span style="float:left">✏️</span></button>`).join("")}</div>`
+    <p style="margin:8px 0"><b id="ndLeft">0</b> اسم من غير تشخيص · <span style="color:var(--good)"><b id="ndDone">0</b> اتكتب تشخيصهم</span> <small class="muted">— دوس على الاسم تضيف تشخيصه</small></p>
+    ${list.length ? `<div id="ndList" style="max-height:50vh;overflow:auto">${list.map((x, i) => `<button class="ghost nd" data-nd="${i}" data-pk="${esc(x.pk)}">${esc(x.name)} <span class="mk">✏️</span></button>`).join("")}</div>`
       : "<p>كل حالات القسم ده ليها تشخيص ✓</p>"}`, { ok: list.length ? "📋 انسخ الأسامي" : "تمام", cancel: "قفل" });
+  paintNoDx();
   let next = null, pick = null;                        // another department picked / a name tapped
   $("#ndDep").onchange = e => { next = e.target.value; ls.set("noDxDept", next); $("#modal").close(); };
   document.querySelectorAll("#modal [data-nd]").forEach(b => b.onclick = () => { pick = list[+b.dataset.nd]; $("#modal").close(); });
@@ -671,9 +687,11 @@ async function showNoDx(dep) {
   if (next) return showNoDx(next);
   if (pick) { await openPatient(pick.key, pick.id); return showNoDx(dep); }   // add the diagnosis, then back to the list
   if (!d || !list.length) return;
+  const names = list.filter(x => !hasDx(x.pk)).map(x => x.name), txt = names.join("\n");   // only those still without one
+  if (!names.length) return toast("كل الأسامي اتكتبلها تشخيص ✓");
   try { await navigator.clipboard.writeText(txt); }
   catch { const t = document.createElement("textarea"); t.value = txt; document.body.append(t); t.select(); document.execCommand("copy"); t.remove(); }
-  toast(`اتنسخ ${list.length} اسم ✓`);
+  toast(`اتنسخ ${names.length} اسم ✓`);
 }
 async function showReview() {
   const items = reviewItems();
@@ -1058,13 +1076,13 @@ function diffDays(range) {
   const out = [];
   for (const s of state.stats) {
     if (s.date < range.from || s.date > range.to) continue;
-    const x = { date: s.date, shS: 0, shC: 0, drS: 0, drX: 0, noSub: 0, blank: 0 };
+    const x = { date: s.date, shP: 0, drP: 0, shS: 0, shC: 0, drS: 0, drX: 0, noSub: 0, blank: 0 };
     for (const d of Object.values(s.doctors || {})) {
       const dept = deptOf(d);
       if (!viewerAllows(dept) || !inDept({ dept, sub: isOutDept(dept) ? subOf(d) : "" })) continue;
       const sh = d.sheet || {};
-      x.shS += sh.sessions || 0; x.shC += sh.cancelled || 0;
-      if (d.submitted) { x.drS += d.attended || 0; x.drX += d.noShow || 0; x.blank += d.unmarked || 0; }
+      x.shP += sh.cases || 0; x.shS += sh.sessions || 0; x.shC += sh.cancelled || 0;
+      if (d.submitted) { x.drP += d.cases ?? d.attended ?? 0; x.drS += d.attended || 0; x.drX += d.noShow || 0; x.blank += d.unmarked || 0; }
       else if (d.booked) x.noSub++;
     }
     if (x.shS + x.shC + x.drS + x.drX) out.push(x);
@@ -1079,11 +1097,11 @@ function diffBlock(range) {
     <h3>الفرق بين الدكاترة والشيت</h3>
     <p class="hint">«الشيت» = ألوان شيت السكرتارية (الأحمر = كنسل). «الدكاترة» = علامات الدكاترة اللي عملوا Submit. دوس على أي يوم عشان تشوف الاختلاف بالأسامي.${state.rep.dept !== "all" ? " · " + esc(state.rep.dept.replace("::", " · ")) + " بس" : ""}</p>
     <div class="table-wrap"><table class="stats rep">
-      <thead><tr><th class="nm">اليوم</th><th>الشيت: Sessions / كنسل</th><th>الدكاترة: Sessions / محضرش</th><th>الفرق</th><th>معملوش Submit</th><th>من غير علامة</th><th></th></tr></thead>
-      <tbody>${days.map(x => { const same = x.shS === x.drS && x.shC === x.drX && !x.noSub && !x.blank;
+      <thead><tr><th class="nm">اليوم</th><th>الشيت: مرضى حضروا / كنسل</th><th>الدكاترة: مرضى حضروا / محضرش</th><th>الفرق</th><th>معملوش Submit</th><th>من غير علامة</th><th></th></tr></thead>
+      <tbody>${days.map(x => { const same = x.shP === x.drP && x.shS === x.drS && x.shC === x.drX && !x.noSub && !x.blank;
         return `<tr class="click" data-diff="${x.date}"><td class="nm">${arDate(x.date, { weekday: "short", day: "numeric", month: "short" })}</td>
-          <td>${fmtN(x.shS)} / ${fmtN(x.shC)}</td><td>${fmtN(x.drS)} / ${fmtN(x.drX)}</td>
-          <td>${same ? `<span class="up">✓ متطابق</span>` : `Sessions ${signed(x.drS - x.shS)} · كنسل ${signed(x.drX - x.shC)}`}</td>
+          <td><b>${fmtN(x.shP)}</b> / ${fmtN(x.shC)}<br><small class="muted">${fmtN(x.shS)} Sessions</small></td><td><b>${fmtN(x.drP)}</b> / ${fmtN(x.drX)}<br><small class="muted">${fmtN(x.drS)} Sessions</small></td>
+          <td>${same ? `<span class="up">✓ متطابق</span>` : `مرضى ${signed(x.drP - x.shP)} · كنسل ${signed(x.drX - x.shC)}<br><small class="muted">Sessions ${signed(x.drS - x.shS)}</small>`}</td>
           <td class="${x.noSub ? "ns" : ""}">${x.noSub ? x.noSub + " دكتور" : "—"}</td><td class="${x.blank ? "ns" : ""}">${x.blank || "—"}</td>
           <td><button class="ghost sm">التفاصيل</button></td></tr>`; }).join("")}</tbody>
     </table></div></section>`;
@@ -1096,39 +1114,46 @@ async function diffDetail(date) {
   toast("بيحمّل اليوم…");
   const day = await dayOnce(date);
   if (!day) return toast("اليوم ده مش موجود");
-  const L = { nosub: [], redCame: [], xNotRed: [], blank: [] }, T = { shS: 0, shC: 0, drS: 0, drX: 0 };
+  const L = { nosub: [], redCame: [], xNotRed: [], blank: [] }, T = { shP: 0, shS: 0, shC: 0, drP: 0, drS: 0, drX: 0, came: 0, gone: 0, nosub: 0 };   // P = patients (one booking = one), S = sessions
   const U = s => s.units || 1;
   for (const d of doctorsOf(day)) {
     const dept = deptOf(d);
     if (!viewerAllows(dept) || !inDept({ dept, sub: isOutDept(dept) ? subOf(d) : "" })) continue;
     const ss = d.sessions || [];
-    for (const s of ss) { if (s.sheet === "red") T.shC++; else T.shS += U(s); }
+    for (const s of ss) { if (s.sheet === "red") T.shC++; else { T.shP++; T.shS += U(s); } }
     if (!d.submitted) {
-      if (ss.length) L.nosub.push({ d, n: ss.reduce((a, s) => a + (s.sheet === "red" ? 0 : U(s)), 0), red: ss.filter(s => s.sheet === "red").length });
+      if (ss.length) L.nosub.push({ d, n: ss.filter(s => s.sheet !== "red").length, red: ss.filter(s => s.sheet === "red").length });
+      T.nosub += ss.length;
       continue;
     }
     for (const s of ss) {
       const red = s.sheet === "red", m = s.status || 0;
-      if (m === 1) T.drS += U(s); if (m === 2) T.drX++;
+      if (m === 1) { T.drP++; T.drS += U(s); } if (m === 2) T.drX++;
+      if (!red && m === 1) T.came++; if (red && m === 2) T.gone++;
       if (red && m === 1) L.redCame.push({ d, s });
       else if (!red && m === 2) L.xNotRed.push({ d, s });
       else if (!m) L.blank.push({ d, s, red });
     }
   }
+  for (const l of [L.redCame, L.xNotRed, L.blank]) l.sort((a, b) => toMin(a.s.start) - toMin(b.s.start));     // first of the day first
   const rows = (list, extra) => `<table class="mini"><thead><tr><th>الدكتور</th><th>الساعة</th><th>المريض</th><th></th>${extra ? "<th>الشيت</th>" : ""}</tr></thead><tbody>
     ${list.map(({ d, s, red }) => `<tr><td>${esc(d.name)}</td><td><span dir="ltr">${esc(s.start)}</span></td><td>${esc(s.patient)}</td><td>${U(s) > 1 ? "x" + U(s) : ""}</td>${extra ? `<td>${red ? "أحمر (كنسل)" : "جه"}</td>` : ""}</tr>`).join("")}</tbody></table>`;
   const sec = (title, hint, list, html) => `<h4>${title} <small class="muted">(${list.length})</small></h4><p class="hint">${hint}</p>${list.length ? html : `<p class="muted">مفيش</p>`}`;
-  const sum = list => list.reduce((a, x) => a + U(x.s), 0);
   modal(`الفرق بين الدكاترة والشيت · ${arDate(date, { weekday: "long", day: "numeric", month: "long" })}`, `
-    <table class="mini"><thead><tr><th></th><th>Sessions</th><th>كنسل / محضرش</th></tr></thead><tbody>
-      <tr><td>الشيت</td><td><b>${fmtN(T.shS)}</b></td><td>${fmtN(T.shC)}</td></tr>
-      <tr><td>الدكاترة</td><td><b>${fmtN(T.drS)}</b></td><td>${fmtN(T.drX)}</td></tr>
-      <tr><td>الفرق</td><td>${signed(T.drS - T.shS)}</td><td>${signed(T.drX - T.shC)}</td></tr></tbody></table>
-    ${sec("🔴 الأدمن مكنسل الحالة والدكتور محضّر الحالة ✓", `الشيت بيقول كنسل والدكتور بيقول جه: بتزوّد Sessions الدكاترة ${fmtN(sum(L.redCame))} وبتقلل الكنسل ${L.redCame.length}.`, L.redCame, rows(L.redCame))}
-    ${sec("❌ الأدمن محضّر الحالة والدكتور كنسل الحالة ✗", `الدكتور بيقول محضرش والشيت بيقول جه: بتقلل Sessions الدكاترة ${fmtN(sum(L.xNotRed))} وبتزوّد الكنسل ${L.xNotRed.length}.`, L.xNotRed, rows(L.xNotRed))}
+    <table class="mini"><thead><tr><th>عدد المرضى</th><th>حضر</th><th>كنسل</th><th>Sessions</th></tr></thead><tbody>
+      <tr><td>الأدمن (الشيت)</td><td><b>${fmtN(T.shP)}</b></td><td><b>${fmtN(T.shC)}</b></td><td class="muted">${fmtN(T.shS)}</td></tr>
+      <tr><td>الدكاترة</td><td><b>${fmtN(T.drP)}</b></td><td><b>${fmtN(T.drX)}</b></td><td class="muted">${fmtN(T.drS)}</td></tr></tbody></table>
+    <table class="mini" style="margin-top:10px"><tbody>
+      ${[["✅ الاتنين متفقين إنه حضر", T.came], ["🚫 الاتنين متفقين إنه كنسل", T.gone],
+        ["🔴 الأدمن مكنسل والدكتور محضّر", L.redCame.length], ["❌ الأدمن محضّر والدكتور كنسل", L.xNotRed.length],
+        ["⚪ الدكتور عمل Submit ومعلّمش عليها", L.blank.length], ["⏳ الدكتور معملش Submit", T.nosub]]
+        .map(([k, n]) => `<tr><td>${k}</td><td><b>${fmtN(n)}</b></td></tr>`).join("")}
+      <tr><td><b>كل مرضى اليوم</b></td><td><b>${fmtN(T.shP + T.shC)}</b></td></tr></tbody></table>
+    ${sec("🔴 الأدمن مكنسل الحالة والدكتور محضّر الحالة ✓", "الشيت بيقول كنسل والدكتور بيقول جه.", L.redCame, rows(L.redCame))}
+    ${sec("❌ الأدمن محضّر الحالة والدكتور كنسل الحالة ✗", "الدكتور بيقول محضرش والشيت بيقول جه.", L.xNotRed, rows(L.xNotRed))}
     ${sec("⚪ من غير علامة (عند دكاترة عملوا Submit)", "الشيت بيحسبها على حسب اللون، والدكاترة مش بيحسبوها لا جت ولا كنسل.", L.blank, rows(L.blank, true))}
-    ${sec("⏳ معملوش Submit", "جلساتهم بتتحسب في الشيت بس، ومش داخلة في حساب الدكاترة خالص.", L.nosub,
-      `<table class="mini"><thead><tr><th>الدكتور</th><th>Sessions في الشيت</th><th>كنسل في الشيت</th></tr></thead><tbody>${L.nosub.map(x => `<tr><td>${esc(x.d.name)}</td><td>${fmtN(x.n)}</td><td>${x.red}</td></tr>`).join("")}</tbody></table>`)}
+    ${sec("⏳ معملوش Submit", "مرضاهم بيتحسبوا في الشيت بس، ومش داخلة في حساب الدكاترة خالص.", L.nosub,
+      `<table class="mini"><thead><tr><th>الدكتور</th><th>حضر في الشيت</th><th>كنسل في الشيت</th></tr></thead><tbody>${L.nosub.map(x => `<tr><td>${esc(x.d.name)}</td><td>${fmtN(x.n)}</td><td>${x.red}</td></tr>`).join("")}</tbody></table>`)}
   `, { ok: "تمام", cancel: "" });
 }
 
@@ -1143,8 +1168,8 @@ function doctorDetail(id, range, rows) {
   modal(`${mine[mine.length - 1].name} · ${dept}`, `
     <p class="hint">${rangeLabel(range)}</p>
     <table class="mini"><thead><tr><th></th><th>الدكتور</th><th>متوسط دكاترة القسم</th></tr></thead><tbody>
+      <tr><td>المرضى اللي حضروا</td><td><b>${fmtN(a.cases)}</b></td><td>${fmtN(avg("cases"))}</td></tr>
       <tr><td>Sessions</td><td><b>${fmtN(a.sessions)}</b></td><td>${fmtN(avg("sessions"))}</td></tr>
-      <tr><td>الحالات</td><td><b>${fmtN(a.cases)}</b></td><td>${fmtN(avg("cases"))}</td></tr>
       <tr><td>كنسل: مرضى</td><td><b>${fmtN(a.noShowPeople)}</b></td><td>${fmtN(avg("noShowPeople"))}</td></tr>
       <tr><td>كنسل (اللي بنقارن بيه)</td><td><b>${fmtN(a.noShow)}</b> (${fmtP(a.rate)})</td><td>${fmtN(avg("noShow"))}</td></tr>
       <tr><td>جلسات اتلغت</td><td><b>${fmtN(a.noShowSessions)}</b></td><td>${fmtN(avg("noShowSessions"))}</td></tr>
@@ -1155,8 +1180,8 @@ function doctorDetail(id, range, rows) {
     <h4>Service</h4>
     <div class="treat-chips">${treat.map(([t, n]) => `<span>${esc(t)} <b>${n}</b></span>`).join("") || "—"}</div>
     <h4>يوم بيوم</h4>
-    <table class="mini"><thead><tr><th>اليوم</th><th>شيفتات</th><th>Sessions</th><th>حالات</th><th>محضرش</th></tr></thead><tbody>
-      ${days.map(([d, v]) => { const x = agg(v); return `<tr><td>${arDate(d, { weekday: "short", day: "numeric", month: "short" })}</td><td>${x.shifts}</td><td>${x.sessions}</td><td>${x.cases}</td><td class="ns">${x.noShow || ""}</td></tr>`; }).join("")}
+    <table class="mini"><thead><tr><th>اليوم</th><th>شيفتات</th><th>مرضى</th><th>Sessions</th><th>محضرش</th></tr></thead><tbody>
+      ${days.map(([d, v]) => { const x = agg(v); return `<tr><td>${arDate(d, { weekday: "short", day: "numeric", month: "short" })}</td><td>${x.shifts}</td><td><b>${x.cases}</b></td><td>${x.sessions}</td><td class="ns">${x.noShow || ""}</td></tr>`; }).join("")}
     </tbody></table>`, { ok: "تمام", cancel: "" });
 }
 
@@ -1938,7 +1963,7 @@ function watchDx() {
     let first = true;
     const done = () => { if (first) { first = false; res(); } };
     state.unsubDx = state.store.onDx(d => {
-      state.dx = d; reg.data = null; done();
+      state.dx = d; reg.data = null; done(); paintNoDx();
       if (state.view === "today") renderToday(); else if (["patients", "renewals", "absence", "charts"].includes(state.view)) render();
     }, () => { state.dx = null; done(); });
   });
