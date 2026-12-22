@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=67";
-import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=67";
+import { createStore, treatmentsOf } from "./store.js?v=68";
+import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=68";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -652,7 +652,8 @@ async function showNoDx(dep) {
       if (s.pk && state.dx?.[s.pk]?.d) continue;              // has a diagnosis
       const k = s.pk || nameKey(s.patient);
       if (!k) continue;
-      if (seen.has(k)) continue;                            // every case counts (cancelled / unmarked too), once
+      const prev = seen.get(k);                             // every case counts (cancelled / unmarked too), once,
+      if (prev && (toMin(prev.start) ?? 9999) <= (toMin(s.start) ?? 9999)) continue;   // at its first session of the day
       seen.set(k, { name: String(s.patient || "").replace(/\s+/g, " ").trim(), doc: d.name, start: s.start, key: d.key, id: s.id });
     }
   }
