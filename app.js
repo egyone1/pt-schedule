@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=73";
-import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=73";
+import { createStore, treatmentsOf } from "./store.js?v=74";
+import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=74";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -1143,11 +1143,11 @@ async function diffDetail(date) {
     ${list.map(({ d, s, red, color }) => `<tr><td>${esc(d.name)}</td><td><span dir="ltr">${esc(s.start)}</span></td><td>${esc(s.patient)}${partTag(s)}</td><td>${U(s) > 1 ? "x" + U(s) : ""}</td>${extra ? `<td>${color ? `<span class="shc ${color}">${COLOR_AR[color] || COLOR_AR.other}</span>` : red ? "أحمر (كنسل)" : "جه"}</td>` : ""}</tr>`).join("")}</tbody></table>`;
   const sec = (title, hint, list, html) => `<h4>${title} <small class="muted">(${list.length})</small></h4><p class="hint">${hint}</p>${list.length ? html : `<p class="muted">مفيش</p>`}`;
   modal(`الفرق بين الدكاترة والجدول · ${arDate(date, { weekday: "long", day: "numeric", month: "long" })}`, `
+    ${sec("الدكتور محضّر الحالة وفي الجدول مش لونها أخضر", "أي لون غير الأخضر (الأصفر مش محسوب هنا).", L.notGreen, rows(L.notGreen, true))}
+    <details class="more"><summary>More</summary>
     <table class="mini"><thead><tr><th></th><th>حضر (مريض)</th><th>كنسل (مريض)</th><th>Session done</th></tr></thead><tbody>
       <tr><td>الجدول</td><td><b>${fmtN(T.shP)}</b></td><td><b>${fmtN(T.shC)}</b></td><td class="muted">${fmtN(T.shS)}</td></tr>
       <tr><td>الدكاترة</td><td><b>${fmtN(T.drP)}</b></td><td><b>${fmtN(T.drX)}</b></td><td class="muted">${fmtN(T.drS)}</td></tr></tbody></table>
-    ${sec("الدكتور محضّر الحالة وفي الجدول مش لونها أخضر", "أي لون غير الأخضر (الأصفر مش محسوب هنا).", L.notGreen, rows(L.notGreen, true))}
-    <details class="more"><summary>More</summary>
     ${sec("❌ الأدمن محضّر الحالة والدكتور كنسل الحالة ✗", "الدكتور بيقول محضرش والجدول بيقول جه.", L.xNotRed, rows(L.xNotRed))}
     ${sec("⚪ من غير علامة (عند دكاترة عملوا Submit)", "الجدول بيحسبها على حسب اللون، والدكاترة مش بيحسبوها لا جت ولا كنسل.", L.blank, rows(L.blank, true))}
     ${sec("⏳ معملوش Submit", "مرضاهم بيتحسبوا في الجدول بس، ومش داخلة في حساب الدكاترة خالص.", L.nosub,
