@@ -455,3 +455,13 @@ tr.off td { opacity: .55; }
 .ghost.nd { display: block; width: 100%; text-align: start; margin: 3px 0; }
 .ghost.nd .mk { float: left; }
 .ghost.nd.has-dx { background: var(--good-bg); border-color: var(--good-line); color: var(--good); }
+
+/* day details: the colour of the cell in the schedule, and the "More" part */
+.shc { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.shc::before { content: ""; width: 11px; height: 11px; border-radius: 3px; border: 1px solid rgba(128,128,128,.55); background: #999; }
+.shc.red::before { background: #e02020; } .shc.purple::before { background: #7030a0; } .shc.orange::before { background: #ffa200; }
+.shc.pink::before { background: #d86dcd; } .shc.white::before { background: #fff; } .shc.blue::before { background: #4472c4; }
+details.more { margin-top: 14px; }
+details.more > summary { cursor: pointer; list-style: none; text-align: center; padding: 10px; border: 1px solid var(--line, rgba(128,128,128,.35)); border-radius: 10px; font-weight: 700; }
+details.more > summary::-webkit-details-marker { display: none; }
+details.more > summary::after { content: " ▾"; } details.more[open] > summary::after { content: " ▴"; }

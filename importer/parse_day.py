@@ -14,7 +14,7 @@ import re
 import openpyxl
 from openpyxl.cell.rich_text import CellRichText, TextBlock
 
-from codes import RED, sheet_mark, units_of, treatments_of, unknown_words
+from codes import RED, other_color, sheet_mark, units_of, treatments_of, unknown_words
 
 SLOT_MIN = 15
 
@@ -380,6 +380,7 @@ def parse_day(path_or_wb, day):
                 "unknown": unknown_words(details),          # words not understood -> admin's review list
                 # red = cancelled (the whole cell, or only this patient's name), yellow = inpatient
                 "sheet": "red" if pat.get("red") else sheet_mark(ws.cell(r, c)),
+                "color": "" if pat.get("red") else other_color(ws.cell(r, c)),   # neither green nor one of those
                 "status": 0,
               })
         if sessions:

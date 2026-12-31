@@ -9,6 +9,7 @@ Session rule (from the head of department, Oct 2026):
   * a cell with only the patient's name is one session.
 Keep in step with treatmentsOf / unitsOf in store.js.
 """
+import colorsys
 import re
 
 TREATMENTS = {
@@ -169,6 +170,34 @@ def sheet_mark(cell):
         return ""
     rgb = f.fgColor.rgb.upper()
     return "red" if rgb in RED else "yellow" if rgb in YELLOW else "purple" if rgb in PURPLE else ""
+
+
+# the workbook's theme colours (standard Office order: light1, dark1, light2, dark2, accents 1-6)
+_THEME = ["FFFFFF", "000000", "E7E6E6", "44546A", "4472C4", "ED7D31", "A5A5A5", "FFC000", "5B9BD5", "70AD47"]
+
+
+def other_color(cell):
+    """The name of a cell's colour when it is not one of the usual ones: "white", "orange", "pink", ... and ""
+    for green (= came) and for what sheet_mark already names. Shown when the doctor marked the patient as
+    came but the cell isn't green (Jan 2027)."""
+    if sheet_mark(cell):
+        return ""
+    f = cell.fill
+    if not f or f.fill_type != "solid":
+        return "white"
+    g = f.fgColor
+    if g.type == "rgb" and isinstance(g.rgb, str):
+        rgb = g.rgb[-6:]
+    elif g.type == "theme" and g.theme < len(_THEME):
+        rgb = _THEME[g.theme]                           # a tint changes the lightness, not the hue
+    else:
+        return "other"
+    h, sat, v = colorsys.rgb_to_hsv(*(int(rgb[i:i + 2], 16) / 255 for i in (0, 2, 4)))
+    if sat < 0.15:
+        return "white" if v > 0.85 else "gray"
+    h *= 360
+    return ("red" if h < 15 or h >= 345 else "orange" if h < 50 else "yellow" if h < 70 else "" if h < 170
+            else "blue" if h < 255 else "purple" if h < 290 else "pink")
 
 
 if __name__ == "__main__":

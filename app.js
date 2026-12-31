@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=71";
-import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=71";
+import { createStore, treatmentsOf } from "./store.js?v=72";
+import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=72";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -1094,10 +1094,10 @@ function diffBlock(range) {
   const days = diffDays(range);
   if (!days.length) return "";
   return `<section class="card block">
-    <h3>الفرق بين الدكاترة والشيت</h3>
-    <p class="hint">«الشيت» = ألوان شيت السكرتارية (الأحمر = كنسل). «الدكاترة» = علامات الدكاترة اللي عملوا Submit. دوس على أي يوم عشان تشوف الاختلاف بالأسامي.${state.rep.dept !== "all" ? " · " + esc(state.rep.dept.replace("::", " · ")) + " بس" : ""}</p>
+    <h3>الفرق بين الدكاترة والجدول</h3>
+    <p class="hint">«الجدول» = ألوان جدول السكرتارية (الأحمر = كنسل). «الدكاترة» = علامات الدكاترة اللي عملوا Submit. دوس على أي يوم عشان تشوف الاختلاف بالأسامي.${state.rep.dept !== "all" ? " · " + esc(state.rep.dept.replace("::", " · ")) + " بس" : ""}</p>
     <div class="table-wrap"><table class="stats rep">
-      <thead><tr><th class="nm">اليوم</th><th>الشيت: مرضى حضروا / كنسل</th><th>الدكاترة: مرضى حضروا / محضرش</th><th>الفرق</th><th>معملوش Submit</th><th>من غير علامة</th><th></th></tr></thead>
+      <thead><tr><th class="nm">اليوم</th><th>الجدول: مرضى حضروا / كنسل</th><th>الدكاترة: مرضى حضروا / محضرش</th><th>الفرق</th><th>معملوش Submit</th><th>من غير علامة</th><th></th></tr></thead>
       <tbody>${days.map(x => { const same = x.shP === x.drP && x.shS === x.drS && x.shC === x.drX && !x.noSub && !x.blank;
         return `<tr class="click" data-diff="${x.date}"><td class="nm">${arDate(x.date, { weekday: "short", day: "numeric", month: "short" })}</td>
           <td><b>${fmtN(x.shP)}</b> / ${fmtN(x.shC)}<br><small class="muted">${fmtN(x.shS)} Sessions</small></td><td><b>${fmtN(x.drP)}</b> / ${fmtN(x.drX)}<br><small class="muted">${fmtN(x.drS)} Sessions</small></td>
@@ -1110,11 +1110,14 @@ const dayOnce = date => new Promise(res => {
   let un = null, done = false;
   un = state.store.onDay(date, d => { if (done) return; done = true; res(d); setTimeout(() => un && un(), 0); });
 });
+// the cell's colour when it isn't green ("" = green, or yellow: inpatient, not a difference)
+const COLOR_AR = { red: "أحمر", purple: "بنفسجي", orange: "برتقالي", pink: "بمبي", white: "أبيض", blue: "أزرق", gray: "رمادي", other: "لون تاني" };
+const offGreen = s => { const c = s.sheet || s.color || ""; return c === "yellow" ? "" : c; };
 async function diffDetail(date) {
   toast("بيحمّل اليوم…");
   const day = await dayOnce(date);
   if (!day) return toast("اليوم ده مش موجود");
-  const L = { nosub: [], redCame: [], xNotRed: [], blank: [] }, T = { shP: 0, shS: 0, shC: 0, drP: 0, drS: 0, drX: 0 };   // P = patients (one booking = one), S = sessions
+  const L = { nosub: [], notGreen: [], xNotRed: [], blank: [] }, T = { shP: 0, shS: 0, shC: 0, drP: 0, drS: 0, drX: 0 };   // P = patients (one booking = one), S = sessions
   const U = s => s.units || 1;
   for (const d of doctorsOf(day)) {
     const dept = deptOf(d);
@@ -1128,24 +1131,26 @@ async function diffDetail(date) {
     for (const s of ss) {
       const red = s.sheet === "red", m = s.status || 0;
       if (m === 1) { T.drP++; T.drS += U(s); } if (m === 2) T.drX++;
-      if (red && m === 1) L.redCame.push({ d, s });
+      if (m === 1 && offGreen(s)) L.notGreen.push({ d, s, color: offGreen(s) });
       else if (!red && m === 2) L.xNotRed.push({ d, s });
       else if (!m) L.blank.push({ d, s, red });
     }
   }
-  for (const l of [L.redCame, L.xNotRed, L.blank]) l.sort((a, b) => toMin(a.s.start) - toMin(b.s.start));     // first of the day first
-  const rows = (list, extra) => `<table class="mini"><thead><tr><th>الدكتور</th><th>الساعة</th><th>المريض</th><th></th>${extra ? "<th>الشيت</th>" : ""}</tr></thead><tbody>
-    ${list.map(({ d, s, red }) => `<tr><td>${esc(d.name)}</td><td><span dir="ltr">${esc(s.start)}</span></td><td>${esc(s.patient)}</td><td>${U(s) > 1 ? "x" + U(s) : ""}</td>${extra ? `<td>${red ? "أحمر (كنسل)" : "جه"}</td>` : ""}</tr>`).join("")}</tbody></table>`;
+  for (const l of [L.notGreen, L.xNotRed, L.blank]) l.sort((a, b) => toMin(a.s.start) - toMin(b.s.start));     // first of the day first
+  const rows = (list, extra) => `<table class="mini"><thead><tr><th>الدكتور</th><th>الساعة</th><th>المريض</th><th></th>${extra ? "<th>في الجدول</th>" : ""}</tr></thead><tbody>
+    ${list.map(({ d, s, red, color }) => `<tr><td>${esc(d.name)}</td><td><span dir="ltr">${esc(s.start)}</span></td><td>${esc(s.patient)}</td><td>${U(s) > 1 ? "x" + U(s) : ""}</td>${extra ? `<td>${color ? `<span class="shc ${color}">${COLOR_AR[color] || COLOR_AR.other}</span>` : red ? "أحمر (كنسل)" : "جه"}</td>` : ""}</tr>`).join("")}</tbody></table>`;
   const sec = (title, hint, list, html) => `<h4>${title} <small class="muted">(${list.length})</small></h4><p class="hint">${hint}</p>${list.length ? html : `<p class="muted">مفيش</p>`}`;
-  modal(`الفرق بين الدكاترة والشيت · ${arDate(date, { weekday: "long", day: "numeric", month: "long" })}`, `
-    <table class="mini"><thead><tr><th>عدد المرضى</th><th>حضر</th><th>كنسل</th><th>Sessions</th></tr></thead><tbody>
-      <tr><td>الأدمن (الشيت)</td><td><b>${fmtN(T.shP)}</b></td><td><b>${fmtN(T.shC)}</b></td><td class="muted">${fmtN(T.shS)}</td></tr>
+  modal(`الفرق بين الدكاترة والجدول · ${arDate(date, { weekday: "long", day: "numeric", month: "long" })}`, `
+    <table class="mini"><thead><tr><th></th><th>حضر (مريض)</th><th>كنسل (مريض)</th><th>Session done</th></tr></thead><tbody>
+      <tr><td>الجدول</td><td><b>${fmtN(T.shP)}</b></td><td><b>${fmtN(T.shC)}</b></td><td class="muted">${fmtN(T.shS)}</td></tr>
       <tr><td>الدكاترة</td><td><b>${fmtN(T.drP)}</b></td><td><b>${fmtN(T.drX)}</b></td><td class="muted">${fmtN(T.drS)}</td></tr></tbody></table>
-    ${sec("🔴 الأدمن مكنسل الحالة والدكتور محضّر الحالة ✓", "الشيت بيقول كنسل والدكتور بيقول جه.", L.redCame, rows(L.redCame))}
-    ${sec("❌ الأدمن محضّر الحالة والدكتور كنسل الحالة ✗", "الدكتور بيقول محضرش والشيت بيقول جه.", L.xNotRed, rows(L.xNotRed))}
-    ${sec("⚪ من غير علامة (عند دكاترة عملوا Submit)", "الشيت بيحسبها على حسب اللون، والدكاترة مش بيحسبوها لا جت ولا كنسل.", L.blank, rows(L.blank, true))}
-    ${sec("⏳ معملوش Submit", "مرضاهم بيتحسبوا في الشيت بس، ومش داخلة في حساب الدكاترة خالص.", L.nosub,
-      `<table class="mini"><thead><tr><th>الدكتور</th><th>حضر في الشيت</th><th>كنسل في الشيت</th></tr></thead><tbody>${L.nosub.map(x => `<tr><td>${esc(x.d.name)}</td><td>${fmtN(x.n)}</td><td>${x.red}</td></tr>`).join("")}</tbody></table>`)}
+    ${sec("الدكتور محضّر الحالة وفي الجدول مش لونها أخضر", "أي لون غير الأخضر (الأصفر مش محسوب هنا).", L.notGreen, rows(L.notGreen, true))}
+    <details class="more"><summary>More</summary>
+    ${sec("❌ الأدمن محضّر الحالة والدكتور كنسل الحالة ✗", "الدكتور بيقول محضرش والجدول بيقول جه.", L.xNotRed, rows(L.xNotRed))}
+    ${sec("⚪ من غير علامة (عند دكاترة عملوا Submit)", "الجدول بيحسبها على حسب اللون، والدكاترة مش بيحسبوها لا جت ولا كنسل.", L.blank, rows(L.blank, true))}
+    ${sec("⏳ معملوش Submit", "مرضاهم بيتحسبوا في الجدول بس، ومش داخلة في حساب الدكاترة خالص.", L.nosub,
+      `<table class="mini"><thead><tr><th>الدكتور</th><th>حضر في الجدول</th><th>كنسل في الجدول</th></tr></thead><tbody>${L.nosub.map(x => `<tr><td>${esc(x.d.name)}</td><td>${fmtN(x.n)}</td><td>${x.red}</td></tr>`).join("")}</tbody></table>`)}
+    </details>
   `, { ok: "تمام", cancel: "" });
 }
 
