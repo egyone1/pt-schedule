@@ -1,5 +1,5 @@
-import { createStore, treatmentsOf } from "./store.js?v=72";
-import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=72";
+import { createStore, treatmentsOf } from "./store.js?v=73";
+import { ADMIN_EMAIL, ADMIN2_EMAIL, VIEWERS } from "./config.js?v=73";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -250,7 +250,7 @@ function sessHTML(doc, s, top, height, ctl = state.admin, lane = null) {
   const two = label ? `<span class="x2 ${review ? "rev" : ""} ${u === 1 && !review ? "one" : ""} ${can ? "ux" : ""}" ${can ? `role="button" data-ux-key="${esc(doc.key)}" data-ux-id="${esc(s.id)}"` : ""} title="${tip}${can ? " · دوس للتغيير" : ""}">${label}</span>` : "";
   return `<button class="sess s${s.status || 0}${locked}${lane && lane.lns > 1 ? " lane" : ""}" data-key="${esc(doc.key)}" data-id="${esc(s.id)}" ${style}
     title="${esc(s.patient)} — ${esc(s.details)}">
-    <span class="mark" aria-hidden="true"></span>${two}<span class="p">${regBadge(state.day?.date, s.id)}${esc(s.patient)}</span>${dxHTML(s)}
+    <span class="mark" aria-hidden="true"></span>${two}<span class="p">${regBadge(state.day?.date, s.id)}${esc(s.patient)}${partTag(s)}</span>${dxHTML(s)}
     <span class="t">${fmtTime(toMin(s.start))} – ${fmtTime(toMin(s.end))}</span>
     ${s.details ? `<span class="d">${esc(s.details)}</span>` : ""}</button>`;
 }
@@ -266,7 +266,9 @@ const changedNote = d => d.changedAt && !d.submitted
   ? `<div class="changed">⚠ جدولك اتغيّر في الشيت بعد الـ Submit — راجعه واعمل Submit تاني</div>` : "";
 
 // after Submit: the patients in order, each with ✓ (came) or ✗ (didn't come), ready to copy as text
-const attendText = doc => doc.sessions.map((s, i) => `${i + 1}. ${String(s.patient || "").replace(/\s+/g, " ").trim()} ${s.status === 1 ? "✓" : s.status === 2 ? "✗" : "؟"}${(s.units || 1) > 1 ? " x" + s.units : ""}`).join("\n");
+// "تقييم" / "جلسة": an assessment and a session of the same patient in the same hour (Aqua)
+function partTag(s) { return s.part ? ` <small class="part">${esc(s.part)}</small>` : ""; }
+const attendText = doc => doc.sessions.map((s, i) => `${i + 1}. ${String(s.patient || "").replace(/\s+/g, " ").trim()}${s.part ? " (" + s.part + ")" : ""} ${s.status === 1 ? "✓" : s.status === 2 ? "✗" : "؟"}${(s.units || 1) > 1 ? " x" + s.units : ""}`).join("\n");
 const copyBox = (doc, big) => big
   ? `<div class="copybox"><textarea readonly rows="${Math.min(doc.sessions.length, 12)}" data-copytext="${esc(doc.key)}">${esc(attendText(doc))}</textarea>
       <button class="ghost" data-copy="${esc(doc.key)}">📋 انسخ الأسامي</button></div>`
@@ -524,7 +526,7 @@ async function setUnits(key, id) {
   if (!cur) return;
   const u0 = cur.units || 1;
   const d = await modal("تأكيد عدد الجلسات",
-    `<p><b>${esc(cur.patient)}</b> · ${fmtTime(toMin(cur.start))} – ${fmtTime(toMin(cur.end))} (${cur.minutes} دقيقة)<br>
+    `<p><b>${esc(cur.patient)}</b>${partTag(cur)} · ${fmtTime(toMin(cur.start))} – ${fmtTime(toMin(cur.end))} (${cur.minutes} دقيقة)<br>
        <span style="direction:ltr;display:inline-block;color:var(--text-2)">${esc(cur.details || "—")}</span></p>
      <p style="font-size:13px;color:var(--text-2)">غيّر العدد بس لو الحالة فعلاً بتتحسب أكتر من جلسة (مثلاً MT×2، أو الجلسة كلها اتعملت مرتين).
        التعديل بيتسجّل وبيبان للأدمن.</p>
@@ -1138,7 +1140,7 @@ async function diffDetail(date) {
   }
   for (const l of [L.notGreen, L.xNotRed, L.blank]) l.sort((a, b) => toMin(a.s.start) - toMin(b.s.start));     // first of the day first
   const rows = (list, extra) => `<table class="mini"><thead><tr><th>الدكتور</th><th>الساعة</th><th>المريض</th><th></th>${extra ? "<th>في الجدول</th>" : ""}</tr></thead><tbody>
-    ${list.map(({ d, s, red, color }) => `<tr><td>${esc(d.name)}</td><td><span dir="ltr">${esc(s.start)}</span></td><td>${esc(s.patient)}</td><td>${U(s) > 1 ? "x" + U(s) : ""}</td>${extra ? `<td>${color ? `<span class="shc ${color}">${COLOR_AR[color] || COLOR_AR.other}</span>` : red ? "أحمر (كنسل)" : "جه"}</td>` : ""}</tr>`).join("")}</tbody></table>`;
+    ${list.map(({ d, s, red, color }) => `<tr><td>${esc(d.name)}</td><td><span dir="ltr">${esc(s.start)}</span></td><td>${esc(s.patient)}${partTag(s)}</td><td>${U(s) > 1 ? "x" + U(s) : ""}</td>${extra ? `<td>${color ? `<span class="shc ${color}">${COLOR_AR[color] || COLOR_AR.other}</span>` : red ? "أحمر (كنسل)" : "جه"}</td>` : ""}</tr>`).join("")}</tbody></table>`;
   const sec = (title, hint, list, html) => `<h4>${title} <small class="muted">(${list.length})</small></h4><p class="hint">${hint}</p>${list.length ? html : `<p class="muted">مفيش</p>`}`;
   modal(`الفرق بين الدكاترة والجدول · ${arDate(date, { weekday: "long", day: "numeric", month: "long" })}`, `
     <table class="mini"><thead><tr><th></th><th>حضر (مريض)</th><th>كنسل (مريض)</th><th>Session done</th></tr></thead><tbody>

@@ -145,11 +145,12 @@ def treat_totals(sessions):
 
 
 def _sig(sess):
-    return (sess["start"], sess["end"], re.sub(r"\s+", " ", sess["patient"]).strip())
+    return (sess["start"], sess["end"], re.sub(r"\s+", " ", sess["patient"]).strip(), sess.get("part", ""))
 
 
 def _who(sess):
-    return (sess["start"], re.sub(r"\s+", " ", sess["patient"]).strip())
+    # an assessment and a session of one patient in the same hour are two bookings ("part")
+    return (sess["start"], re.sub(r"\s+", " ", sess["patient"]).strip(), sess.get("part", ""))
 
 
 def merge_final(live, parsed):
@@ -176,7 +177,8 @@ def merge_final(live, parsed):
             marks = {_who(x): x.get("status", 0) for x in old.get("sessions", [])}
             manual = {_who(x): x for x in old.get("sessions", []) if x.get("unitsManual")}
             for x in d["sessions"]:
-                x["status"] = marks.get(_who(x), 0)
+                # (a booking just split into assessment + session starts with the mark it had)
+                x["status"] = marks.get(_who(x), marks.get(_who(x)[:2] + ("",), 0))
                 if _who(x) in manual:                    # x1 / x2 set by hand on the site stays
                     m = manual[_who(x)]
                     x.update(units=m["units"], unitsManual=True, reviewed=True,

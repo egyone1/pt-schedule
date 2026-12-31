@@ -118,7 +118,22 @@ def norm_phone(raw):
     return d if 9 <= len(d) <= 13 else ""
 
 
+ASSESS = re.compile(r"تق[يى]+م(?:\s+مائ[يى])?")          # "assessment", also "تقيم" / "تقييم مائى"
+_ASSESS_LINE = re.compile(r"^\W*" + ASSESS.pattern)
+
+
+def assess_and_session(details):
+    """Aqua "تقييم + جلسه" (or "تقييم + aq") under a patient: an assessment and a session in the same hour, two
+    bookings of the same patient (Jan 2027). -> [(part, details), (part, details)] or None."""
+    if not ASSESS.search(details) or not re.search(r"جلس[ةه]|" + ASSESS.pattern + r"\s*\+\s*aq", details, re.I):
+        return None
+    rest = [re.sub(r"^\W+|\W+$", "", re.sub(r"جلس[ةه]", "", ASSESS.sub("", x))) for x in details.split(" · ")]
+    return [("تقييم", "تقييم"), ("جلسة", " · ".join(["جلسة"] + [x for x in rest if x]))]
+
+
 def _is_patient_line(l, first):
+    if _ASSESS_LINE.match(l):                                # "تقييم + جلسه" is not a name
+        return False
     if not re.search(r"[؀-ۿ]", l) or l.startswith(NOTE_WORDS) or len(l) <= 2:
         return False
     if first:
@@ -183,7 +198,8 @@ def split_patients(text):
     groups[0][1][:0] = pre_details
     if pre_phone and not groups[0][2]:
         groups[0][2] = pre_phone
-    shared = next((g[1] for g in groups if g[1]), [])       # a group cell often writes "aq" once for all
+    plain = lambda det: [x for x in det if not ASSESS.search(x)]   # an assessment is only its own patient's
+    shared = next((plain(g[1]) for g in groups if plain(g[1])), [])       # a group cell often writes "aq" once for all
     out = []
     for name, det, phone in groups:
         out.append({"name": name, "details": " · ".join(det or shared), "phone": phone})
@@ -285,6 +301,16 @@ def red_patients(text, flags, names):
     return out
 
 
+def red_word(text, flags, name, word):
+    """Is this word, written after the patient's name, in red?"""
+    text = str(text)
+    m = word.search(text, max(0, text.find(name)))
+    if not m:
+        return False
+    a, n = len(_letters(text[:m.start()])), len(_letters(m.group()))
+    return sum(flags[a:a + n]) * 2 > n
+
+
 def parse_day(path_or_wb, day):
     wb = path_or_wb if hasattr(path_or_wb, "worksheets") else openpyxl.load_workbook(path_or_wb, rich_text=True)
     ws = find_sheet(wb, day)
@@ -361,6 +387,15 @@ def parse_day(path_or_wb, day):
             # doctor is never an Aqua group session)
             group = "aqua" in str(sections.get(c, "")).lower() and not subs.get(c)
             pats = pats[:1] + [x for x in pats[1:] if x["phone"] or group]
+            if "aqua" in str(sections.get(c, "")).lower():
+                split = []
+                for pat in pats:
+                    for part, det in assess_and_session(pat["details"]) or [("", pat["details"])]:
+                        # one of the two can be cancelled alone: its word is written in red
+                        word = ASSESS if part == "تقييم" else re.compile("جلس[ةه]")
+                        red = pat.get("red") or bool(part and flags and red_word(v, flags, pat["name"], word))
+                        split.append(dict(pat, details=det, part=part, red=red))
+                pats = split
             for pi, pat in enumerate(pats):              # each patient of a group cell is its own session
               name, details = pat["name"], pat["details"]
               if not name or name.strip().lower() in NOT_PATIENT:
@@ -383,6 +418,8 @@ def parse_day(path_or_wb, day):
                 "color": "" if pat.get("red") else other_color(ws.cell(r, c)),   # neither green nor one of those
                 "status": 0,
               })
+              if pat.get("part"):                       # assessment / session of the same patient in the same hour
+                  sessions[-1]["part"] = pat["part"]
         if sessions:
             doctors.append({
                 "key": re.sub(r"[^a-z0-9]+", "_", clean_name(head).lower()).strip("_") + "_c%d" % c,
